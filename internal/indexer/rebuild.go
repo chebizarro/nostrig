@@ -1120,13 +1120,16 @@ func (i *Indexer) rebuildConversationOriginsProjections(ctx context.Context, gen
 		revisions[payload.Repository] = append(revisions[payload.Repository], record)
 	}
 	for repository, records := range revisions {
-		sort.Slice(records, func(a, b int) bool {
-			if records[a].CreatedAt != records[b].CreatedAt {
-				return records[a].CreatedAt < records[b].CreatedAt
+		// Route the winner through replaceableEntityWins so this rebuild agrees
+		// with the live conversation-origins fold on the NIP-01 tie-break (lowest
+		// event id on an equal created_at); an ascending sort + last element would
+		// pick the highest id and diverge from live.
+		winner := records[0]
+		for _, r := range records[1:] {
+			if replaceableEntityWins(winner.CreatedAt, winner.EventID, r.CreatedAt, r.EventID) {
+				winner = r
 			}
-			return records[a].EventID < records[b].EventID
-		})
-		winner := records[len(records)-1]
+		}
 		if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
 			for _, record := range records {
 				if err := tx.PutConversationOriginsRevision(ctx, record); err != nil {

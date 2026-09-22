@@ -271,17 +271,17 @@ func (l *PolicyLoader) fetchCandidates(ctx context.Context, repository, policyEv
 		}
 		return nil, unresolvedError("no valid policy evidence found")
 	}
-	// Order ascending by created_at so the winner is the last element, applying
-	// the NIP-01 replaceable tie-break: on an equal created_at the LOWEST event
-	// ID wins. The winner is taken as candidates[len-1], so equal-created_at
-	// revisions are ordered by DESCENDING ID to place the lowest ID last. This
-	// matches indexer.replaceableEntityWins and web supersedes(); do not let it
-	// drift back to highest-ID-wins.
+	// Order candidates so the winner is the last element, delegating the NIP-01
+	// replaceable tie-break to the shared indexstore.ReplaceableEntityWins (the
+	// mirror of web supersedes()). less(i,j) holds when j supersedes i, so the
+	// revision that supersedes every other -- later created_at, or lowest event
+	// id on an equal created_at -- sorts last and is taken as candidates[len-1].
+	// Routing through the shared helper keeps this in lockstep with the indexer
+	// fold; do not let it drift back to highest-ID-wins.
 	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].Event.CreatedAt == candidates[j].Event.CreatedAt {
-			return candidates[i].EventID > candidates[j].EventID
-		}
-		return candidates[i].Event.CreatedAt < candidates[j].Event.CreatedAt
+		return indexstore.ReplaceableEntityWins(
+			int64(candidates[i].Event.CreatedAt), candidates[i].EventID,
+			int64(candidates[j].Event.CreatedAt), candidates[j].EventID)
 	})
 	return candidates, nil
 }
@@ -339,10 +339,16 @@ func (l *PolicyLoader) applyFloor(ctx context.Context, repository string, winner
 }
 
 func resolvedAtOrAboveFloor(floor indexstore.PolicyRevisionFloorRecord, winner ResolvedPolicy) bool {
-	if floor.CreatedAt != int64(winner.Event.CreatedAt) {
-		return int64(winner.Event.CreatedAt) > floor.CreatedAt
+	// "At or above the floor" means the winner is the floor revision itself or
+	// supersedes it under the NIP-01 replaceable rule (lowest event id wins on an
+	// equal created_at). Mirrors indexer.policyFloorAllows via the shared
+	// indexstore.ReplaceableEntityWins; the old highest-id ">=" would reject the
+	// NIP-01 winner of a same-second pair and wedge policy resolution fail-closed.
+	winnerAt := int64(winner.Event.CreatedAt)
+	if floor.CreatedAt == winnerAt && floor.EventID == winner.EventID {
+		return true
 	}
-	return winner.EventID >= floor.EventID
+	return indexstore.ReplaceableEntityWins(floor.CreatedAt, floor.EventID, winnerAt, winner.EventID)
 }
 
 func revisionCacheKey(repository, eventID string) string { return repository + "\x00" + eventID }

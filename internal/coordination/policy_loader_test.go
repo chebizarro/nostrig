@@ -182,8 +182,11 @@ func (f *fakePolicyFloor) AdvancePolicyRevisionFloor(_ context.Context, candidat
 		f.records = map[string]indexstore.PolicyRevisionFloorRecord{}
 	}
 	current, found := f.records[candidate.Repository]
-	if found && (current.CreatedAt > candidate.CreatedAt ||
-		(current.CreatedAt == candidate.CreatedAt && current.EventID >= candidate.EventID)) {
+	// Mirror the real sqlcore floor ratchet: hold the floor when it is already at
+	// or above the candidate under the NIP-01 rule (lowest event id on an equal
+	// created_at), i.e. when the candidate does not supersede it. The old fake
+	// ratcheted on the higher id and masked the tie-break bug.
+	if found && !indexstore.ReplaceableEntityWins(current.CreatedAt, current.EventID, candidate.CreatedAt, candidate.EventID) {
 		return current, nil
 	}
 	f.records[candidate.Repository] = candidate

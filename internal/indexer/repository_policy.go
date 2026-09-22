@@ -2,7 +2,6 @@ package indexer
 
 import (
 	"context"
-	"sort"
 	"sync"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
@@ -126,10 +125,16 @@ func (i *Indexer) processPolicy(ctx context.Context, source SourceEnvelope, even
 }
 
 func policyFloorAllows(floor indexstore.PolicyRevisionFloorRecord, winner indexstore.PolicyRecord) bool {
-	if floor.CreatedAt != winner.CreatedAt {
-		return winner.CreatedAt > floor.CreatedAt
+	// "At or above the floor" means the winner is the floor revision itself or
+	// supersedes it under the NIP-01 replaceable rule (lowest event id wins on an
+	// equal created_at). Deriving it from replaceableEntityWins keeps this gate
+	// consistent with winner selection; the old highest-id ">=" rejected the
+	// NIP-01 winner of a same-second pair as ReasonPolicyBelowFloor and wedged the
+	// repository fail-closed.
+	if floor.CreatedAt == winner.CreatedAt && floor.EventID == winner.EventID {
+		return true
 	}
-	return winner.EventID >= floor.EventID
+	return replaceableEntityWins(floor.CreatedAt, floor.EventID, winner.CreatedAt, winner.EventID)
 }
 
 func policyFloorFromRecord(record indexstore.PolicyRecord) indexstore.PolicyRevisionFloorRecord {
@@ -170,13 +175,16 @@ func (i *Indexer) rebuildPolicyProjections(ctx context.Context, generation strin
 		revisions[entity.Scope] = append(revisions[entity.Scope], record)
 	}
 	for repository, records := range revisions {
-		sort.Slice(records, func(a, b int) bool {
-			if records[a].CreatedAt != records[b].CreatedAt {
-				return records[a].CreatedAt < records[b].CreatedAt
+		// Route the winner through replaceableEntityWins so this rebuild agrees
+		// with the live fold in processPolicy on the NIP-01 tie-break (lowest event
+		// id on an equal created_at); an ascending sort + last element would pick
+		// the highest id and diverge from live.
+		winner := records[0]
+		for _, r := range records[1:] {
+			if replaceableEntityWins(winner.CreatedAt, winner.EventID, r.CreatedAt, r.EventID) {
+				winner = r
 			}
-			return records[a].EventID < records[b].EventID
-		})
-		winner := records[len(records)-1]
+		}
 		var floor indexstore.PolicyRevisionFloorRecord
 		var floorFound bool
 		if err := i.store.View(ctx, func(tx indexstore.ReadTx) error {

@@ -128,11 +128,16 @@ func (w *writeTx) AdvancePolicyRevisionFloor(ctx context.Context, candidate inde
 	return candidate, nil
 }
 
+// floorAtOrAbove reports whether the persisted floor is already at or above the
+// advancing candidate, in which case the floor is held rather than lowered. The
+// ordering is the NIP-01 replaceable rule (lowest event id wins on an equal
+// created_at), derived from the shared indexstore.ReplaceableEntityWins so the
+// durable floor tracks the same revision the live fold and rebuild select as the
+// winner. The old highest-id ">=" ratchet stored the same-second loser and could
+// later let a rebuild regress the projection to it. current is at or above
+// candidate exactly when candidate does not supersede current.
 func floorAtOrAbove(current, candidate indexstore.PolicyRevisionFloorRecord) bool {
-	if current.CreatedAt != candidate.CreatedAt {
-		return current.CreatedAt > candidate.CreatedAt
-	}
-	return current.EventID >= candidate.EventID
+	return !indexstore.ReplaceableEntityWins(current.CreatedAt, current.EventID, candidate.CreatedAt, candidate.EventID)
 }
 
 func lowerHexFloorEventID(value string) bool {

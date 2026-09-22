@@ -5,6 +5,30 @@ import (
 	"encoding/json"
 )
 
+// ReplaceableEntityWins reports whether a candidate revision of a NIP-01
+// replaceable entity supersedes the current one: the later created_at wins, and
+// on an equal created_at the LOWEST event ID is retained.
+//
+// This is the single canonical Go statement of the rule -- the mirror of
+// web/src/domain/protocol/validate.ts supersedes(). It lives here, in the shared
+// store layer, because every replaceable winner selection and revision-floor
+// comparison in higher layers must agree with it or a same-second pair of
+// revisions can resolve one way in the live fold and another in a
+// rebuild/compaction (divergent ProjectionDigest, and for repository/team policy
+// a silently flipped authorization outcome on generation swap). The indexer
+// (live fold, rebuild, compaction, the durable policy floor), coordination
+// (PolicyLoader candidate selection and floor) and the sqlcore floor ratchet all
+// route through this one function -- directly, or via the
+// indexer.replaceableEntityWins delegator that
+// TestReplaceableEntityWinsNIP01TieBreak pins. It must not drift back to
+// "highest ID wins".
+func ReplaceableEntityWins(currentCreatedAt int64, currentEventID string, candidateCreatedAt int64, candidateEventID string) bool {
+	if currentCreatedAt != candidateCreatedAt {
+		return currentCreatedAt < candidateCreatedAt
+	}
+	return currentEventID > candidateEventID
+}
+
 // GenerationScopedFields are the projection fields that identify WHICH
 // generation built a row rather than WHAT the row says.
 //

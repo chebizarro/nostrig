@@ -674,6 +674,10 @@ func classifyUnretainedParent(ctx context.Context, tx indexstore.ReadTx, eventID
 func (i *Indexer) resolveIntakeConfiguration(ctx context.Context, generation, repository string, input *intake.Input) error {
 	pinned := ""
 	var latest intake.RequestRevision
+	// Deliberately NOT the NIP-01 replaceable tie-break (replaceableEntityWins):
+	// these are append-only intake request revisions, not mutually replaceable
+	// entity revisions, so equal-created_at ties break on the HIGHEST event id.
+	// The rule only has to be self-consistent here; leave it as-is.
 	for _, revision := range input.Revisions {
 		if latest.EventID == "" || revision.CreatedAt > latest.CreatedAt ||
 			(revision.CreatedAt == latest.CreatedAt && revision.EventID > latest.EventID) {

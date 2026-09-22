@@ -99,6 +99,10 @@ func CurrentClaimGrant(basis materializer.ReplayBasis, snapshot protocol.TaskSta
 			RequestEventID: payload.RequestEventID, Frontier: append([]string(nil), payload.Frontier...),
 			CreatedAt: time.Unix(node.Context.CreatedAt, 0).UTC(), Soft: payload.Soft,
 		}
+		// Deliberately NOT the NIP-01 replaceable tie-break: claim grants are an
+		// append-only log, not mutually replaceable entity revisions, so an
+		// equal-created_at tie breaks on the HIGHEST event id. Self-consistent by
+		// design; do not "fix" it to lowest-id.
 		if !found || candidate.CreatedAt.After(winner.CreatedAt) ||
 			(candidate.CreatedAt.Equal(winner.CreatedAt) && candidate.EventID > winner.EventID) {
 			winner, found = candidate, true
@@ -147,6 +151,10 @@ func SelectEventualWinner(requests []EventualClaimRequest, now time.Time) (Event
 		if request.Released || request.EventID == "" || request.Worker == "" || !now.Before(request.ExpiresAt) {
 			continue
 		}
+		// Deliberately NOT the NIP-01 replaceable tie-break: eventual claim
+		// requests are an append-only log, not mutually replaceable entity
+		// revisions, so an equal-created_at tie breaks on the HIGHEST event id.
+		// Self-consistent by design; do not "fix" it to lowest-id.
 		if !found || request.CreatedAt.After(winner.CreatedAt) ||
 			(request.CreatedAt.Equal(winner.CreatedAt) && request.EventID > winner.EventID) {
 			winner, found = request, true

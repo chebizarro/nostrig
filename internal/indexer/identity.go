@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	"github.com/chebizarro/nostrig/internal/protocol"
-	"sort"
 	"sync"
 )
 
@@ -214,16 +213,22 @@ func (i *Indexer) rebuildIdentityProjections(ctx context.Context, gen string, in
 		}
 	}
 	for _, revisions := range authorities {
-		sort.Slice(revisions, func(a, b int) bool {
-			return revisions[a].CreatedAt < revisions[b].CreatedAt || (revisions[a].CreatedAt == revisions[b].CreatedAt && revisions[a].EventID < revisions[b].EventID)
-		})
+		// NIP-01 winner via replaceableEntityWins so this rebuild matches the live
+		// identity fold (lowest event id on an equal created_at); do not revert to
+		// an ascending sort + last element.
+		winner := revisions[0]
+		for _, r := range revisions[1:] {
+			if replaceableEntityWins(winner.CreatedAt, winner.EventID, r.CreatedAt, r.EventID) {
+				winner = r
+			}
+		}
 		err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
 			for _, r := range revisions {
 				if e := tx.PutIdentityAuthorityRevision(ctx, r); e != nil {
 					return e
 				}
 			}
-			_, e := tx.ReplaceIdentityAuthorityProjection(ctx, revisions[len(revisions)-1], 0)
+			_, e := tx.ReplaceIdentityAuthorityProjection(ctx, winner, 0)
 			return e
 		})
 		if err != nil {
@@ -231,16 +236,22 @@ func (i *Indexer) rebuildIdentityProjections(ctx context.Context, gen string, in
 		}
 	}
 	for _, rs := range bindings {
-		sort.Slice(rs, func(a, b int) bool {
-			return rs[a].CreatedAt < rs[b].CreatedAt || (rs[a].CreatedAt == rs[b].CreatedAt && rs[a].EventID < rs[b].EventID)
-		})
+		// NIP-01 winner via replaceableEntityWins so this rebuild matches the live
+		// identity fold (lowest event id on an equal created_at); do not revert to
+		// an ascending sort + last element.
+		winner := rs[0]
+		for _, r := range rs[1:] {
+			if replaceableEntityWins(winner.CreatedAt, winner.EventID, r.CreatedAt, r.EventID) {
+				winner = r
+			}
+		}
 		if err := i.store.Write(ctx, func(tx indexstore.WriteTx) error {
 			for _, r := range rs {
 				if e := tx.PutIdentityBindingRevision(ctx, r); e != nil {
 					return e
 				}
 			}
-			_, e := tx.ReplaceIdentityBindingProjection(ctx, rs[len(rs)-1], 0)
+			_, e := tx.ReplaceIdentityBindingProjection(ctx, winner, 0)
 			return e
 		}); err != nil {
 			return err

@@ -12,6 +12,14 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
+// selectMemorySnapshotCandidate picks a rebuild SEED, not a NIP-01 replaceable
+// winner: SeedQuality dominates the ordering and the (created_at, event_id)
+// tie-break is only a deterministic last resort that keeps the HIGHEST id -- the
+// same shape as selectCheckpointCandidate, and deliberately NOT
+// replaceableEntityWins. Memory snapshots coexist (they are not mutually
+// replaceable), the identical selector runs in both the live and rebuild paths
+// so it cannot diverge, and the chosen seed does not change the folded
+// MemoryRecord anyway. Leave the tie-break as-is; do not "fix" it to lowest-id.
 func selectMemorySnapshotCandidate(candidates []indexstore.MemorySnapshotCandidate) indexstore.MemorySnapshotCandidate {
 	eligible := append([]indexstore.MemorySnapshotCandidate(nil), candidates...)
 	if len(eligible) == 0 {

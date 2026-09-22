@@ -310,20 +310,29 @@ func (i *Indexer) planEntityRevisionCompaction(ctx context.Context, repository s
 		if len(revisions) < 2 {
 			continue
 		}
-		sort.Slice(revisions, func(a, b int) bool {
-			if revisions[a].CreatedAt != revisions[b].CreatedAt {
-				return revisions[a].CreatedAt < revisions[b].CreatedAt
+		// Select the current revision with replaceableEntityWins so compaction
+		// keeps the exact revision the live fold and rebuild treat as current
+		// (NIP-01: lowest event id on an equal created_at). An ascending sort +
+		// last element would keep the highest-id revision and could GC the one
+		// live considers current -- breaking the "winner is NEVER expired"
+		// guarantee below on a same-second pair.
+		winner := revisions[0]
+		for _, r := range revisions[1:] {
+			if replaceableEntityWins(winner.CreatedAt, winner.EventID, r.CreatedAt, r.EventID) {
+				winner = r
 			}
-			return revisions[a].EventID < revisions[b].EventID
-		})
-		winner := revisions[len(revisions)-1]
-		// The winner is NEVER expired. Only superseded revisions past the window
-		// for this entity type are candidates.
+		}
+		// The winner is NEVER expired: it is excluded from the candidates below.
+		// Only superseded revisions past the window for this entity type are
+		// candidates.
 		window, declared := protocol.RetentionWindowForEntity(policy, identity.EntityType)
 		if !declared {
 			continue
 		}
-		for _, r := range revisions[:len(revisions)-1] {
+		for _, r := range revisions {
+			if r.EventID == winner.EventID {
+				continue
+			}
 			age := evaluatedAt.Sub(time.Unix(r.CreatedAt, 0).UTC())
 			if age < time.Duration(window.RetainDays)*24*time.Hour {
 				continue
