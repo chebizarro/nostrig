@@ -560,9 +560,11 @@ func runInboxDerivation(ctx context.Context, store indexstore.Store, owner, iden
 		Authority: notificationworker.OwnPrincipalReadAuthority{Principal: owner},
 	}
 	if ownerKey != "" {
-		if sk, err := gonostr.SecretKeyFromHex(ownerKey); err == nil {
-			facts.OwnerSecret = &sk
+		sk, err := gonostr.SecretKeyFromHex(ownerKey)
+		if err != nil {
+			return "", nil, 0, 0, fmt.Errorf("resolve owner key: %w", err)
 		}
+		facts.OwnerSecret = &sk
 	}
 	feed := notificationworker.IndexSourceFeed{Store: store}
 	generation, ok, err := feed.ActiveGeneration(ctx, repository)
