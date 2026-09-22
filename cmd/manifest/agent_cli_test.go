@@ -339,6 +339,59 @@ func TestTaskLifecycleDryRunUsesCanonicalMethods(t *testing.T) {
 	}
 }
 
+// TestTaskMutationsCarryStrictV3BaseThroughSharedModule pins the nostrig-k7zc
+// fix: the native task CLI routes through cliapp.TaskParams, so a wholly-V3-only
+// lifecycle mutation and a V3-only `task update` carry expected_frontier_digest
+// when the strict base is cited, and a V2-only update does not -- exactly as the
+// bd shim does. Before the fix these hand-rolled their params and could never
+// send the digest, leaving the native CLI unprotected against a lost update.
+func TestTaskMutationsCarryStrictV3BaseThroughSharedModule(t *testing.T) {
+	base := fmt.Sprintf("%064x", 1)
+	digest := fmt.Sprintf("%064x", 0xabc)
+	recipient := fmt.Sprintf("%064x", 2)
+	dispatch := func(t *testing.T, args ...string) map[string]any {
+		t.Helper()
+		cmd := newRootCmd()
+		cmd.SetArgs(append(args, "--json", "--task-id", "task-1", "--base-event-id", base, "--recipient", recipient, "--dry-run"))
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		var envelope mutationEnvelope
+		if err := json.Unmarshal(out.Bytes(), &envelope); err != nil {
+			t.Fatalf("decode envelope: %v\n%s", err, out.String())
+		}
+		var request struct {
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
+			t.Fatal(err)
+		}
+		return request.Params
+	}
+
+	t.Run("v3-only lifecycle carries the digest", func(t *testing.T) {
+		params := dispatch(t, "task", "pin", "--expected-frontier-digest", digest)
+		if params["expected_frontier_digest"] != digest {
+			t.Fatalf("pin did not carry the strict-V3 base: %#v", params)
+		}
+	})
+	t.Run("v3-only update carries the digest", func(t *testing.T) {
+		params := dispatch(t, "task", "update", "--design", "proposal", "--expected-frontier-digest", digest)
+		if params["expected_frontier_digest"] != digest {
+			t.Fatalf("update --design did not carry the strict-V3 base: %#v", params)
+		}
+	})
+	t.Run("v2-only update omits the digest even when cited", func(t *testing.T) {
+		params := dispatch(t, "task", "update", "--status", "in_progress", "--expected-frontier-digest", digest)
+		if _, present := params["expected_frontier_digest"]; present {
+			t.Fatalf("a V2-only update must not send the strict-V3 base: %#v", params)
+		}
+	})
+}
+
 func TestTaskDuplicateCLICompatibilitySpellings(t *testing.T) {
 	baseEventID, recipient := fmt.Sprintf("%064x", 1), fmt.Sprintf("%064x", 2)
 	run := func(t *testing.T, name string, args ...string) map[string]any {

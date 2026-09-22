@@ -657,6 +657,7 @@ type taskUpdateFlags struct {
 	statusReason, notes, checkpoint, checkpointID, checkpointStatus, reviewer         string
 	executionAttemptID, attemptStatus, attemptStatusReason, attemptBranch             string
 	agentSessionStatus, dueAt, expiresAt, design                                      string
+	expectedFrontierDigest                                                            string
 	estimatePoints                                                                    int32
 	setLabels, addLabels, removeLabels, addDeps, removeDeps                           []string
 	addTypedDeps, removeTypedDeps, addEdges, removeEdges                              []string
@@ -782,6 +783,7 @@ func newTaskCloseCmd() *cobra.Command {
 
 func newTaskLifecycleCmd(name string) *cobra.Command {
 	var taskID, baseEventID, status, reason, deferUntil, recoverUntil, duplicateOf, ofTaskID, repoAddr string
+	var expectedFrontierDigest string
 	opts := defaultMutationOptions()
 	use := name
 	var argsValidator cobra.PositionalArgs
@@ -801,7 +803,7 @@ func newTaskLifecycleCmd(name string) *cobra.Command {
 		if err := requireTaskRevision(cmd, resolvedTaskID, baseEventID); err != nil {
 			return err
 		}
-		params := map[string]any{"task_id": resolvedTaskID, "base_event_id": strings.TrimSpace(baseEventID)}
+		params := map[string]any{}
 		if strings.TrimSpace(repoAddr) != "" {
 			params["repo_addr"] = strings.TrimSpace(repoAddr)
 		}
@@ -850,7 +852,29 @@ func newTaskLifecycleCmd(name string) *cobra.Command {
 				return exitError(exitUsage, fmt.Errorf("unsupported lifecycle command %q", name))
 			}
 		}
-		event, err := buildAgentCommand("task-"+name, opts, params)
+		// Route the lifecycle fields through the one shared mutation module so the
+		// native CLI renders identically to the bd shim and carries the strict-V3
+		// base a wholly-V3-only lifecycle mutation needs. base_event_id is the
+		// compatibility revision, which does not move across such a write, so it
+		// cannot refuse a concurrent one on its own -- the digest can. bd resolves
+		// and attaches it automatically; here it is an explicit precondition flag,
+		// like every other precondition this CLI takes. undefer/reopen/purge/
+		// duplicate-merge also move the projected status, so base_event_id already
+		// refuses their concurrent writer and WritesV3OnlyFields omits the digest.
+		request := cliapp.TaskMutationRequest{
+			Operation:   "task-" + name,
+			TaskID:      resolvedTaskID,
+			BaseEventID: strings.TrimSpace(baseEventID),
+			Fields:      params,
+		}
+		if cliapp.WritesV3OnlyFields(request) {
+			request.ExpectedFrontierDigest = strings.TrimSpace(expectedFrontierDigest)
+		}
+		commandParams, err := cliapp.TaskParams(request)
+		if err != nil {
+			return err
+		}
+		event, err := buildAgentCommand("task-"+name, opts, commandParams)
 		if err != nil {
 			return err
 		}
@@ -858,6 +882,13 @@ func newTaskLifecycleCmd(name string) *cobra.Command {
 	}}
 	addTaskRevisionFlags(cmd, &taskID, &baseEventID)
 	cmd.Flags().StringVar(&repoAddr, "repo-addr", "", "Optional repository assertion")
+	if cliapp.WritesV3OnlyFields(cliapp.TaskMutationRequest{Operation: "task-" + name}) {
+		cmd.Flags().StringVar(&expectedFrontierDigest, "expected-frontier-digest", "",
+			"Strict-V3 base: the causal frontier digest this revision is built on. Sent with "+
+				"--base-event-id so a concurrent writer of the same V3-only state is refused, which "+
+				"base_event_id alone cannot do because the compatibility revision does not move across "+
+				"this write.")
+	}
 	switch name {
 	case "defer":
 		cmd.Flags().StringVar(&deferUntil, "defer-until", "", "Future RFC3339 deferral deadline (required)")
@@ -1468,13 +1499,18 @@ func addTaskUpdateFlags(cmd *cobra.Command, f *taskUpdateFlags) {
 	cmd.Flags().BoolVar(&f.clearDueAt, "clear-due-at", false, "Clear due date")
 	cmd.Flags().BoolVar(&f.clearExpiresAt, "clear-expires-at", false, "Clear expiry date")
 	cmd.Flags().BoolVar(&f.clearDesign, "clear-design", false, "Clear design")
+	cmd.Flags().StringVar(&f.expectedFrontierDigest, "expected-frontier-digest", "",
+		"Strict-V3 base: the causal frontier digest this revision is built on. Sent with "+
+			"--base-event-id when the update writes V3-only state (design, estimate, skills, spec IDs, "+
+			"edges, clears) so a concurrent writer of that state is refused; base_event_id alone cannot "+
+			"refuse it because the compatibility revision does not move across a V3-only write.")
 }
 
 func updateParams(cmd *cobra.Command, f taskUpdateFlags) (map[string]any, []string, error) {
 	if cmd.Flags().Changed("parent") && cmd.Flags().Changed("epic") {
 		return nil, nil, exitError(exitUsage, fmt.Errorf("--parent and deprecated --epic are mutually exclusive"))
 	}
-	params := map[string]any{"task_id": f.taskID, "base_event_id": f.baseEventID}
+	params := map[string]any{}
 	for flag, key := range map[string]string{
 		"status": "status", "assignee": "assignee", "title": "title", "description": "description", "priority": "priority", "parent": "parent", "epic": "epic",
 		"alias": "alias", "provisional-alias": "provisional_alias", "display-prefix": "display_prefix", "allocation-id": "allocation_id",
@@ -1616,10 +1652,30 @@ func updateParams(cmd *cobra.Command, f taskUpdateFlags) (map[string]any, []stri
 		sort.Strings(clearFields)
 		params["clear_fields"] = clearFields
 	}
-	if len(params) == 2 {
+	if len(params) == 0 {
 		return nil, nil, exitError(exitUsage, fmt.Errorf("provide at least one update, checkpoint, evidence, or validation field"))
 	}
-	return params, evidence, nil
+	// Route the assembled fields through the one shared mutation module so the
+	// native CLI renders task/update identically to the bd shim (base_event_id
+	// rules, task_id normalization) and, crucially, carries the strict-V3 base a
+	// V3-only write needs. The compatibility revision this CLI sends as
+	// base_event_id does not move when only V3-only state changes, so without the
+	// digest a second `task update --design` on the same revision would be
+	// admitted and silently discard the first (nostrig-675u, nostrig-gsg6).
+	request := cliapp.TaskMutationRequest{
+		Operation:   cliapp.OpTaskUpdate,
+		TaskID:      f.taskID,
+		BaseEventID: f.baseEventID,
+		Fields:      params,
+	}
+	if cliapp.WritesV3OnlyFields(request) {
+		request.ExpectedFrontierDigest = strings.TrimSpace(f.expectedFrontierDigest)
+	}
+	commandParams, err := cliapp.TaskParams(request)
+	if err != nil {
+		return nil, nil, err
+	}
+	return commandParams, evidence, nil
 }
 
 func typedDependencyCLIParams(values []string) ([]map[string]any, error) {
