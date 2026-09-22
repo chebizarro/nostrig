@@ -280,7 +280,7 @@ func (e *liveEnvironment) publish(t *testing.T, actor liveacceptance.Actor, even
 	if err := actor.Signer.SignEvent(ctx, event); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manifestnostr.NewPublisher().Publish(ctx, e.relays, actor.Signer, []*gonostr.Event{event}); err != nil {
+	if err := manifestnostr.PublishResultError(manifestnostr.NewPublisher().Publish(ctx, e.relays, actor.Signer, []*gonostr.Event{event})); err != nil {
 		t.Fatalf("publish kind %d: %v", event.Kind, err)
 	}
 }

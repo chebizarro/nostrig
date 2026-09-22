@@ -84,6 +84,38 @@ func (p *Publisher) Publish(ctx context.Context, relays []string, signer Signer,
 	return results, nil
 }
 
+// PublishResultError collapses a Publish/PublishSigned return into a single
+// error, treating "at least one relay accepted" as success.
+//
+// Publish reports per-relay outcomes and returns a nil error whenever its
+// arguments were well-formed -- every relay can refuse and err is still nil.
+// So a caller that only checks err is not checking whether anything was
+// published. This is the rule that decides it, in the package that owns
+// RelayPublishResult, so callers do not each invent their own.
+func PublishResultError(results []RelayPublishResult, err error) error {
+	if err != nil {
+		return err
+	}
+	for _, r := range results {
+		if r.OK {
+			return nil
+		}
+	}
+	if len(results) > 0 {
+		return fmt.Errorf("publish to all %d relays failed: %s", len(results), firstPublishError(results))
+	}
+	return nil
+}
+
+func firstPublishError(results []RelayPublishResult) string {
+	for _, r := range results {
+		if r.Error != "" {
+			return r.Error
+		}
+	}
+	return "no relay reported a reason"
+}
+
 // RelayPublishResult is the outcome of publishing one already-signed event to
 // one relay.
 type RelayPublishResult struct {

@@ -1179,18 +1179,7 @@ func (l *RelayLedger) publishOne(ctx context.Context, ev *gonostr.Event) (*gonos
 }
 
 func publishResultError(results []nip34.RelayPublishResult, err error) error {
-	if err != nil {
-		return err
-	}
-	for _, r := range results {
-		if r.OK {
-			return nil
-		}
-	}
-	if len(results) > 0 {
-		return fmt.Errorf("publish to all relays failed")
-	}
-	return nil
+	return nip34.PublishResultError(results, err)
 }
 
 func (l *RelayLedger) publishEvents(ctx context.Context, events []*gonostr.Event) (*gonostr.Event, error) {
