@@ -104,16 +104,16 @@ func TestSDKErrorCodesMatchTheService(t *testing.T) {
 	}
 }
 
-// The SDK parses the retry hint out of the service's exact rate-limit wording.
-// If the service ever rewords it, this fails rather than the SDK silently
-// reporting no hint.
-func TestSDKParsesTheServiceRateLimitWording(t *testing.T) {
+// The service carries the retry hint as the retry_after_seconds extension, the
+// same structured channel the code travels in, so a client reads the backoff
+// without parsing the human wording. If the extension ever stops matching the
+// stated seconds, this fails.
+func TestServiceCarriesTheRetryHintInExtensions(t *testing.T) {
 	for _, seconds := range []int{1, 7, 45} {
-		message := graphql.RateLimitedMessage(secondsDuration(seconds))
-		limited := sdk.RateLimitError{APIError: sdk.APIError{Code: sdk.CodeRateLimited, Message: message}}
-		parsed := sdk.ParseRetryAfterForTest(limited.Message)
-		if int(parsed.Seconds()) != seconds {
-			t.Fatalf("service said %q, the SDK parsed %s", message, parsed)
+		ext := (&graphql.Error{Code: graphql.CodeRateLimited, RetryAfter: secondsDuration(seconds)}).Extensions()
+		got, ok := ext["retry_after_seconds"].(int)
+		if !ok || got != seconds {
+			t.Fatalf("service emitted retry_after_seconds=%v, want %d", ext["retry_after_seconds"], seconds)
 		}
 	}
 }

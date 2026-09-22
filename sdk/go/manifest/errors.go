@@ -2,7 +2,6 @@ package manifest
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -43,7 +42,12 @@ func (e *APIError) Error() string {
 	return e.Code + ": " + e.Message
 }
 
-// RateLimitError is a RATE_LIMITED refusal with its retry hint parsed out.
+// RateLimitError is a RATE_LIMITED refusal with its retry hint attached.
+//
+// RetryAfter is read structurally from the response's retry_after_seconds
+// extension, the same way the code is read -- never parsed out of the human
+// message, whose wording is therefore free to change without breaking any
+// client's backoff.
 //
 // This SDK deliberately does NOT retry automatically. Two reasons, and both are
 // about honesty:
@@ -111,36 +115,3 @@ func (e *UnservedMethodError) Error() string {
 	return fmt.Sprintf("method %s is admitted by this installation but the v1 GraphQL API exposes no field for it", e.Method)
 }
 
-// parseRetryAfterSeconds reads the retry hint out of the coordinator's exact
-// rate-limit wording, "rate-limited, retry after Ns".
-//
-// A message this client cannot parse yields a zero duration rather than a
-// guess: reporting a made-up interval would be worse than reporting none.
-func parseRetryAfterSeconds(message string) time.Duration {
-	const marker = "retry after "
-	index := strings.Index(message, marker)
-	if index < 0 {
-		return 0
-	}
-	rest := message[index+len(marker):]
-	end := strings.IndexByte(rest, 's')
-	if end <= 0 {
-		return 0
-	}
-	seconds := 0
-	for _, r := range rest[:end] {
-		if r < '0' || r > '9' {
-			return 0
-		}
-		seconds = seconds*10 + int(r-'0')
-	}
-	if seconds <= 0 {
-		return 0
-	}
-	return time.Duration(seconds) * time.Second
-}
-
-// ParseRetryAfterForTest exposes the retry-hint parser so the service module
-// can prove the SDK reads the exact wording the service emits. It is not part
-// of the client surface and exists only for that cross-boundary check.
-func ParseRetryAfterForTest(message string) time.Duration { return parseRetryAfterSeconds(message) }

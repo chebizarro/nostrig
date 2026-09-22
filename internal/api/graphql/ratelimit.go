@@ -136,11 +136,18 @@ func NewRateLimiter(config RateLimitConfig, now func() time.Time) (*RateLimiter,
 // RateLimitedMessage is the exact refusal wording, in one place so the API, the
 // documentation, and the tests cannot spell it three ways.
 func RateLimitedMessage(retryAfter time.Duration) string {
+	return fmt.Sprintf("rate-limited, retry after %ds", retryAfterSeconds(retryAfter))
+}
+
+// retryAfterSeconds is the whole-second retry hint, computed in one place so the
+// human message and the machine retry_after_seconds extension can never round
+// differently.
+func retryAfterSeconds(retryAfter time.Duration) int {
 	seconds := int(math.Ceil(retryAfter.Seconds()))
 	if seconds < 1 {
 		seconds = 1
 	}
-	return fmt.Sprintf("rate-limited, retry after %ds", seconds)
+	return seconds
 }
 
 // Allow spends one token for an installation.
@@ -182,6 +189,7 @@ func (l *RateLimiter) Allow(key InstallationKey) error {
 			Code:        CodeRateLimited,
 			Message:     RateLimitedMessage(wait),
 			Remediation: "this installation has spent its request budget; retry after the stated interval",
+			RetryAfter:  wait,
 		}
 	}
 	bucket.tokens--

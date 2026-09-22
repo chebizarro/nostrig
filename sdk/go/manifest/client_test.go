@@ -313,7 +313,7 @@ func TestAdmittedButUnservedMethodIsADistinctError(t *testing.T) {
 // the SDK does not retry.
 func TestRateLimitedResponseIsATypedErrorAndIsNotRetried(t *testing.T) {
 	service := newHermeticService(t)
-	service.response = `{"errors":[{"message":"rate-limited, retry after 7s","extensions":{"code":"RATE_LIMITED","remediation":"retry after the stated interval"}}]}`
+	service.response = `{"errors":[{"message":"rate-limited, retry after 7s","extensions":{"code":"RATE_LIMITED","remediation":"retry after the stated interval","retry_after_seconds":7}}]}`
 	client, _ := newTestClient(t, service)
 
 	_, err := client.Tasks(context.Background(), TasksInput{Repository: testRepository})
@@ -340,17 +340,25 @@ func TestRateLimitedResponseIsATypedErrorAndIsNotRetried(t *testing.T) {
 	}
 }
 
-func TestRetryAfterParsingRefusesToGuess(t *testing.T) {
-	for message, want := range map[string]time.Duration{
-		"rate-limited, retry after 1s":    time.Second,
-		"rate-limited, retry after 45s":   45 * time.Second,
-		"rate-limited, try later":         0,
-		"rate-limited, retry after soons": 0,
-		"":                                0,
-	} {
-		if got := parseRetryAfterSeconds(message); got != want {
-			t.Errorf("parse(%q) = %s, want %s", message, got, want)
-		}
+func TestRetryAfterComesFromTheExtensionNotTheMessage(t *testing.T) {
+	// The backoff is read from the retry_after_seconds extension, never parsed
+	// out of the message. A reworded message with the extension present still
+	// yields the interval; a message that states a number but carries no
+	// extension yields none, because the wording is not machine surface.
+	withHint := classify([]responseError{{
+		Message:    "slow down, please",
+		Extensions: map[string]any{"code": CodeRateLimited, "retry_after_seconds": float64(45)},
+	}})
+	var limited *RateLimitError
+	if !errors.As(withHint, &limited) || limited.RetryAfter != 45*time.Second {
+		t.Fatalf("structured hint: err = %v", withHint)
+	}
+	missing := classify([]responseError{{
+		Message:    "rate-limited, retry after 9s",
+		Extensions: map[string]any{"code": CodeRateLimited},
+	}})
+	if !errors.As(missing, &limited) || limited.RetryAfter != 0 {
+		t.Fatalf("the message must not be parsed for a hint: err = %v", missing)
 	}
 }
 

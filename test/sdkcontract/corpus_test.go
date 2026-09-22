@@ -443,9 +443,9 @@ func TestTheGoSDKAgreesWithTheCertifiedCorpus(t *testing.T) {
 	}
 
 	for _, limit := range corpus.RateLimitMessages {
-		parsed := sdk.ParseRetryAfterForTest(limit.Message)
-		if int(parsed.Seconds()) != limit.Seconds {
-			t.Errorf("corpus said %q, the Go SDK parsed %s", limit.Message, parsed)
+		ext := (&graphql.Error{Code: graphql.CodeRateLimited, RetryAfter: secondsDuration(limit.Seconds)}).Extensions()
+		if got, ok := ext["retry_after_seconds"].(int); !ok || got != limit.Seconds {
+			t.Errorf("corpus said %ds, the service retry_after_seconds extension carried %v", limit.Seconds, ext["retry_after_seconds"])
 		}
 	}
 

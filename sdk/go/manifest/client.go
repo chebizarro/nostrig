@@ -182,7 +182,14 @@ func classify(errors []responseError) error {
 	}
 	api := APIError{Code: code, Message: first.Message, Remediation: remediation, Path: path}
 	if code == CodeRateLimited {
-		return &RateLimitError{APIError: api, RetryAfter: parseRetryAfterSeconds(first.Message)}
+		// The backoff travels structurally in the extensions, like the code
+		// itself, rather than being parsed out of the human message. A response
+		// without the hint yields no interval rather than a guess.
+		var retryAfter time.Duration
+		if seconds, ok := first.Extensions["retry_after_seconds"].(float64); ok && seconds > 0 {
+			retryAfter = time.Duration(seconds) * time.Second
+		}
+		return &RateLimitError{APIError: api, RetryAfter: retryAfter}
 	}
 	return &api
 }
