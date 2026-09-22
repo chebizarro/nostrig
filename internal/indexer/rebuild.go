@@ -1753,7 +1753,10 @@ func (i *Indexer) rebuildFormulaMoleculeGateProjections(ctx context.Context, gen
 					return err
 				}
 				current, ok := formulas[key]
-				if !ok || current.CreatedAt < candidate.CreatedAt || current.CreatedAt == candidate.CreatedAt && current.EventID < candidate.EventID {
+				// Same NIP-01 replaceable resolution as the live processFormula fold:
+				// the lowest event id wins the created_at tie (replaceableEntityWins),
+				// so rebuild and live agree with web supersedes() (nostrig-9xac).
+				if !ok || replaceableEntityWins(current.CreatedAt, current.EventID, candidate.CreatedAt, candidate.EventID) {
 					formulas[key] = candidate
 				}
 			case protocol.EntityMoleculeRun:
@@ -1789,6 +1792,14 @@ func (i *Indexer) rebuildFormulaMoleculeGateProjections(ctx context.Context, gen
 		}
 	}
 	for key, candidates := range molecules {
+		// Molecule-run winner selection is a lifecycle-progression fold, NOT the
+		// NIP-01 replaceable tie-break: the ascending sort plus the monotonic forward
+		// walk below advance through equal-plan, non-decreasing lifecycle revisions.
+		// On a created_at/id tie between byte-identical runs it keeps highest-id,
+		// matching the live processMoleculeRun fold; it deliberately does not use
+		// replaceableEntityWins (web resolves molecule-run by supersedes() but
+		// lifecycle-blind, so the models differ by more than the tie). See
+		// nostrig-9xac.
 		sort.Slice(candidates, func(a, b int) bool {
 			if candidates[a].Run.LifecycleRevision != candidates[b].Run.LifecycleRevision {
 				return candidates[a].Run.LifecycleRevision < candidates[b].Run.LifecycleRevision

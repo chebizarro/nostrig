@@ -51,6 +51,17 @@ func (i *Indexer) processMoleculeRun(ctx context.Context, source SourceEnvelope,
 			if !bytes.Equal(currentJSON, candidateJSON) {
 				accepted = false
 			} else {
+				// Reached only for BYTE-IDENTICAL runs at the same LifecycleRevision
+				// (the bytes.Equal branch). This is deliberately NOT the NIP-01
+				// replaceable tie-break: molecule-run resolution is a
+				// lifecycle-progression fold, and here both events carry identical
+				// content, so the choice only picks which duplicate event id is cited
+				// -- never which state wins. It keeps highest-id to match the rebuild
+				// fold in rebuildFormulaMoleculeGateProjections rather than routing
+				// through replaceableEntityWins. web's projectEntity resolves
+				// molecule-run by supersedes() but is lifecycle-blind, so flipping this
+				// tie would not reconcile the two models and would only relabel an
+				// identical run. See nostrig-9xac.
 				selectCandidate = current.EventCreatedAt < candidate.EventCreatedAt || current.EventCreatedAt == candidate.EventCreatedAt && current.EventID < candidate.EventID
 			}
 		} else {
