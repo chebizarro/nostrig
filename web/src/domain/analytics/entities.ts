@@ -8,6 +8,7 @@
  * today's applied backwards. The raw events are retained, so the history is
  * recoverable, and these helpers are the only place that recovery happens.
  */
+import { KIND_COLLABORATION_ENTITY } from '../protocol/coordinates'
 import { replaceableCoordinate, supersedes, validateCollaborationEntityEvent } from '../protocol/validate'
 import type { NostrEvent } from '../wire/nostr-event'
 import type { JsonObject, JsonValue } from '../wire/types'
@@ -40,7 +41,7 @@ function parseObject(text: string): JsonObject | undefined {
 export function entityRevisions(events: readonly NostrEvent[]): Map<string, EntityRevision[]> {
   const byCoordinate = new Map<string, EntityRevision[]>()
   for (const event of events) {
-    if (event.kind !== 30910) continue
+    if (event.kind !== KIND_COLLABORATION_ENTITY) continue
     let entity
     try {
       entity = validateCollaborationEntityEvent(event)
@@ -61,9 +62,15 @@ export function entityRevisions(events: readonly NostrEvent[]): Map<string, Enti
     else list.push(revision)
   }
   for (const list of byCoordinate.values()) {
+    // Order so replaceable resolution's winner sorts LAST: ascending created_at,
+    // and on a created_at tie the LOWER event id wins, exactly as supersedes()
+    // decides. revisionAt then reads the last revision before an instant and
+    // gets the same one currentRevision would. The hand-rolled tie-break here
+    // used to keep the HIGHEST id, disagreeing with supersedes() on ties
+    // (nostrig-dkrb); supersedes() is now the codebase's one replaceable rule.
     list.sort((left, right) =>
-      left.createdAt !== right.createdAt ? left.createdAt - right.createdAt
-        : left.eventId < right.eventId ? -1 : 1)
+      supersedes({ created_at: right.createdAt, id: right.eventId },
+        { created_at: left.createdAt, id: left.eventId }) ? -1 : 1)
   }
   return byCoordinate
 }

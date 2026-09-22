@@ -26,8 +26,10 @@ import { validateCustomerData } from '../entities/customer-entities'
 import type {
   IntakeDecision, IntakeFoldInput, IntakePolicy, IntakeRevision,
 } from '../entities/intake-types'
+import { KIND_COLLABORATION_ENTITY, KIND_OPERATION } from '../protocol/coordinates'
 import { validateIntakeRequestEvent } from '../protocol/intake-events'
 import { validateTriageDecisionEvent } from '../protocol/triage-events'
+import { supersedes } from '../protocol/validate'
 import type { NostrEvent } from '../wire/nostr-event'
 import { currentRevision, entityRevisions, type EntityRevision } from './entities'
 
@@ -51,9 +53,13 @@ export function customerRevisionAtCut(
   revisions: readonly EntityRevision[], at: number,
 ): EntityRevision | undefined {
   if (revisions.length === 0) return undefined
+  // The winner of a created_at tie is the LOWER event id, as supersedes()
+  // decides; sorting through it (winner last) keeps this cut consistent with
+  // currentRevision instead of reimplementing the rule as highest-id-wins
+  // (nostrig-dkrb).
   const ordered = [...revisions].sort((left, right) =>
-    left.createdAt !== right.createdAt ? left.createdAt - right.createdAt
-      : left.eventId < right.eventId ? -1 : 1)
+    supersedes({ created_at: right.createdAt, id: right.eventId },
+      { created_at: left.createdAt, id: left.eventId }) ? -1 : 1)
   let cut = ordered[0] as EntityRevision
   for (const revision of ordered) {
     if (revision.createdAt > at) break
@@ -139,14 +145,14 @@ export function deriveTierAttributions(
   const revisions: IntakeRevision[] = []
   const decisions: IntakeDecision[] = []
   for (const event of events) {
-    if (event.kind === 30910) {
+    if (event.kind === KIND_COLLABORATION_ENTITY) {
       try {
         const revision = validateIntakeRequestEvent(event)
         if (revision.request.repository === repository) revisions.push(revision)
       } catch {
         continue
       }
-    } else if (event.kind === 1900) {
+    } else if (event.kind === KIND_OPERATION) {
       try {
         decisions.push(validateTriageDecisionEvent(event))
       } catch {
