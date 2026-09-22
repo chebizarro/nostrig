@@ -156,7 +156,16 @@ func (l *lifecycle) createTeam(visibility protocol.OrganizationVisibility, epoch
 	if visibility == protocol.VisibilityPrivate {
 		payload.CurrentGroupKeyEpoch = &protocol.TeamGroupKeyEpochRef{Epoch: epoch, RotationEventID: rotation}
 	}
-	event, err := nostrig.BuildTeamEntityEvent(payload, l.at.Add(time.Second))
+	// A team entity is a replaceable event, so a republish must advance
+	// created_at to win under NIP-01. The genesis team lands at at+1s; each
+	// republish (e.g. flipping the team to private at a higher epoch) lands one
+	// second later per epoch so the newest revision is unambiguously current.
+	// Seeding two revisions at the same second would make the live revision
+	// depend on which same-second event id sorts lower — the tie-break
+	// direction pinned by TestReplaceableEntityWinsNIP01TieBreak — which is not
+	// what this test means to exercise.
+	createdAt := l.at.Add(time.Second + time.Duration(epoch)*time.Second)
+	event, err := nostrig.BuildTeamEntityEvent(payload, createdAt)
 	if err != nil {
 		l.t.Fatal(err)
 	}
