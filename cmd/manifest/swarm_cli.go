@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/spf13/cobra"
@@ -66,7 +67,7 @@ func newSwarmValidateCmd() *cobra.Command {
 		},
 	}
 	addIndexedReadFlags(cmd, &opts)
-	cmd.Flags().StringVar(&policyPath, "dependency-policy", strings.TrimSpace(os.Getenv("MANIFEST_DEPENDENCY_POLICY")), "Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY")
+	cmd.Flags().StringVar(&policyPath, "dependency-policy", strings.TrimSpace(envutil.Get("MANIFEST_DEPENDENCY_POLICY")), "Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY")
 	cmd.Flags().StringVar(&at, "at", "", "Evaluation time in RFC3339; defaults to command start time")
 	cmd.Flags().IntVar(&maxDepth, "max-depth", dependency.DefaultSwarmMaxDepth, "Maximum hierarchy depth")
 	return cmd

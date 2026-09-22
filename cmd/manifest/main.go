@@ -93,7 +93,7 @@ func newFetchCmd() *cobra.Command {
 				return fmt.Errorf("--out is required")
 			}
 
-			opts := converter.FetchOptions{RepoID: repoID, Owner: ownerHex, Relays: relays, OutDir: outDir, IDFormat: format, IDPrefix: idPrefix}
+			opts := converter.FetchOptions{RepoID: repoID, Owner: ownerHex, Relays: relaysWithEnv(relays), OutDir: outDir, IDFormat: format, IDPrefix: idPrefix}
 			return converter.NewPipeline().Run(cmd.Context(), opts)
 		},
 	}
@@ -123,7 +123,7 @@ func newPublishCmd() *cobra.Command {
 				return err
 			}
 
-			result, err := converter.NewPipeline().Export(ctx, converter.FetchOptions{RepoID: repoID, Owner: ownerHex, Relays: relays, IDFormat: format, IDPrefix: idPrefix})
+			result, err := converter.NewPipeline().Export(ctx, converter.FetchOptions{RepoID: repoID, Owner: ownerHex, Relays: relaysWithEnv(relays), IDFormat: format, IDPrefix: idPrefix})
 			if err != nil {
 				return err
 			}

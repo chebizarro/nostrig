@@ -33,6 +33,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexer"
 	indexpostgres "github.com/chebizarro/nostrig/internal/indexstore/postgres"
 	"github.com/chebizarro/nostrig/internal/indexstore/sqlcore"
@@ -237,16 +238,16 @@ func loadConfig(args []string) (Config, bool, error) {
 
 // applyEnvironment lets a deployment supply secrets without a file on disk.
 func applyEnvironment(config *Config) {
-	if value := strings.TrimSpace(os.Getenv("MANIFEST_REPO_ADDR")); value != "" && config.Repository == "" {
+	if value := strings.TrimSpace(envutil.Get("MANIFEST_REPO_ADDR")); value != "" && config.Repository == "" {
 		config.Repository = value
 	}
-	if value := strings.TrimSpace(os.Getenv("MANIFEST_INDEXER_DSN")); value != "" {
+	if value := strings.TrimSpace(envutil.Get("MANIFEST_INDEXER_DSN")); value != "" {
 		config.DSN = value
 	}
-	if value := strings.TrimSpace(os.Getenv("MANIFEST_INDEXER_BACKEND")); value != "" {
+	if value := strings.TrimSpace(envutil.Get("MANIFEST_INDEXER_BACKEND")); value != "" {
 		config.Backend = Backend(value)
 	}
-	if value := strings.TrimSpace(os.Getenv("MANIFEST_INDEXER_HEALTH_ADDR")); value != "" {
+	if value := strings.TrimSpace(envutil.Get("MANIFEST_INDEXER_HEALTH_ADDR")); value != "" {
 		config.HealthAddr = value
 	}
 	if value := strings.TrimSpace(os.Getenv("NOSTR_RELAY")); value != "" && len(config.Relays) == 0 {

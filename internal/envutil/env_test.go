@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -62,6 +63,53 @@ func TestProductionEnvReadsUseCanonicalName(t *testing.T) {
 	root := filepath.Join("..", "..")
 	for _, dir := range []string{"internal", "cmd"} {
 		err := checkProdEnvDir(root, dir)
+		if err != nil {
+			t.Fatalf("scan %s: %v", dir, err)
+		}
+	}
+}
+
+// TestManifestEnvReadsGoThroughEnvutil widens the rule above (nostrig-uywm):
+// no MANIFEST_*/NOSTRIG_* variable may be read with a raw os.Getenv or
+// os.LookupEnv anywhere under internal/ or cmd/. Every such read must go through
+// envutil, so the deprecated NOSTRIG_* alias and its one-time warning apply on
+// every command and cannot silently regress -- the indexer, dispatch, and swarm
+// each drifted this way, honouring the alias for bd and `manifest task` and
+// ignoring it for themselves. envutil is the one package that reads the
+// environment directly, because that is its job.
+func TestManifestEnvReadsGoThroughEnvutil(t *testing.T) {
+	root := filepath.Join("..", "..")
+	patterns := []string{
+		`os.Getenv("MANIFEST_`, `os.LookupEnv("MANIFEST_`,
+		`os.Getenv("NOSTRIG_`, `os.LookupEnv("NOSTRIG_`,
+	}
+	for _, dir := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				if filepath.Base(path) == "envutil" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			text := string(body)
+			for _, pattern := range patterns {
+				if strings.Contains(text, pattern) {
+					t.Errorf("%s reads a MANIFEST_*/NOSTRIG_* variable with %s...\"); use envutil.Lookup/Get so the deprecated alias and its warning apply",
+						filepath.ToSlash(path), pattern)
+				}
+			}
+			return nil
+		})
 		if err != nil {
 			t.Fatalf("scan %s: %v", dir, err)
 		}

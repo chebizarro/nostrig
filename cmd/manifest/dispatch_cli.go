@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"time"
 
@@ -12,6 +11,7 @@ import (
 
 	"github.com/chebizarro/nostrig/internal/cliapp"
 	"github.com/chebizarro/nostrig/internal/dependency"
+	"github.com/chebizarro/nostrig/internal/envutil"
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/protocol"
@@ -99,7 +99,7 @@ func addDispatchPlanningFlags(cmd *cobra.Command, opts *dispatchOptions) {
 	cmd.Flags().StringVar(&opts.read.repoAddr, "repo-addr", opts.read.repoAddr,
 		"Canonical repository selector; defaults to environment and workspace")
 	cmd.Flags().DurationVar(&opts.read.timeout, "timeout", opts.read.timeout, "Bound for the indexed read")
-	cmd.Flags().StringVar(&opts.policyPath, "dependency-policy", strings.TrimSpace(os.Getenv("MANIFEST_DEPENDENCY_POLICY")),
+	cmd.Flags().StringVar(&opts.policyPath, "dependency-policy", strings.TrimSpace(envutil.Get("MANIFEST_DEPENDENCY_POLICY")),
 		"Strict dependency policy path; defaults to MANIFEST_DEPENDENCY_POLICY")
 	cmd.Flags().StringVar(&opts.at, "at", "", "Explicit RFC3339 evaluation instant (required)")
 	cmd.Flags().IntVar(&opts.max, "max", dependency.DefaultDispatchMax, "Maximum claims to plan")

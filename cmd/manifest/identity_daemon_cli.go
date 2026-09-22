@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +36,7 @@ import (
 var (
 	identityDaemonSigner = func(ctx context.Context, bunkerURL, clientSecretKey string) (nip34.Signer, error) {
 		if strings.TrimSpace(bunkerURL) == "" {
-			bunkerURL = strings.TrimSpace(os.Getenv("MANIFEST_SIGNER_BUNKER_URL"))
+			bunkerURL = strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_BUNKER_URL"))
 		}
 		if bunkerURL == "" {
 			return nil, errors.New("identity daemon requires an identity-authority NIP-46 signer")
@@ -358,7 +357,7 @@ func newIdentityDaemonCmd() *cobra.Command {
 	cmd.Flags().StringVar(&scimBearerFile, "scim-bearer-secret-file", "", "Owner-only file containing the SCIM bearer token")
 	cmd.Flags().BoolVar(&allowExternalListen, "allow-external-listen", false, "Allow non-loopback listen behind a TLS reverse proxy")
 	addIdentityDaemonSAMLFlags(cmd, &samlOptions)
-	cmd.Flags().StringVar(&m.recipient, "recipient", strings.TrimSpace(os.Getenv("MANIFEST_RECIPIENT")), "ContextVM coordinator pubkey")
+	cmd.Flags().StringVar(&m.recipient, "recipient", strings.TrimSpace(envutil.Get("MANIFEST_RECIPIENT")), "ContextVM coordinator pubkey")
 	cmd.Flags().StringSliceVar(&m.relays, "relay", nil, "Relay WebSocket URL (repeatable)")
 	cmd.Flags().DurationVar(&m.timeout, "response-timeout", 30*time.Second, "Bound for publication and response")
 	_ = cmd.MarkFlagRequired("public-base-url")
