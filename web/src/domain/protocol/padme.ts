@@ -34,16 +34,14 @@ export function padmeBucket(n: number): number {
 
 export const MIN_PADME_ATTACHMENT_SIZE = 64
 
-const padmeBucketSet = (() => {
-  const set = new Set<number>()
-  set.add(0)
-  for (let n = 1; n <= 100_000_000; n++) {
-    set.add(padmeBucket(n))
-  }
-  return set
-})()
-
-/** Reports whether value is a canonical Padme bucket output. */
+/**
+ * Reports whether value is a canonical Padme bucket output.
+ *
+ * A bucket output is exactly a fixed point of padmeBucket (the idempotency
+ * property above), so membership is padmeBucket(value) === value. No precomputed
+ * table is needed -- the previous implementation eagerly built a 100-million-entry
+ * Set at module load, which blocked the semantic worker's boot for ~9 seconds.
+ */
 export function isPadmeBucket(value: number): boolean {
-  return padmeBucketSet.has(value)
+  return Number.isInteger(value) && value >= 0 && padmeBucket(value) === value
 }
