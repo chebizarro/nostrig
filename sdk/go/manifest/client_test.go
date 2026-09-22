@@ -340,11 +340,10 @@ func TestRateLimitedResponseIsATypedErrorAndIsNotRetried(t *testing.T) {
 	}
 }
 
-func TestRetryAfterComesFromTheExtensionNotTheMessage(t *testing.T) {
-	// The backoff is read from the retry_after_seconds extension, never parsed
-	// out of the message. A reworded message with the extension present still
-	// yields the interval; a message that states a number but carries no
-	// extension yields none, because the wording is not machine surface.
+func TestRetryAfterPrefersExtensionWithProseFallback(t *testing.T) {
+	// The backoff is read from the retry_after_seconds extension first. A
+	// reworded message with the extension present yields the interval from the
+	// extension, so a modern server's wording is not machine surface.
 	withHint := classify([]responseError{{
 		Message:    "slow down, please",
 		Extensions: map[string]any{"code": CodeRateLimited, "retry_after_seconds": float64(45)},
@@ -353,12 +352,24 @@ func TestRetryAfterComesFromTheExtensionNotTheMessage(t *testing.T) {
 	if !errors.As(withHint, &limited) || limited.RetryAfter != 45*time.Second {
 		t.Fatalf("structured hint: err = %v", withHint)
 	}
-	missing := classify([]responseError{{
+	// TEMPORARY (nostrig-idfs): a server predating the extension carries the
+	// hint only in the prose message, so a new SDK falls back to parsing it
+	// rather than silently reporting no backoff. Remove this case together with
+	// parseRetryAfterSeconds once no pre-extension server can be deployed.
+	fallback := classify([]responseError{{
 		Message:    "rate-limited, retry after 9s",
 		Extensions: map[string]any{"code": CodeRateLimited},
 	}})
-	if !errors.As(missing, &limited) || limited.RetryAfter != 0 {
-		t.Fatalf("the message must not be parsed for a hint: err = %v", missing)
+	if !errors.As(fallback, &limited) || limited.RetryAfter != 9*time.Second {
+		t.Fatalf("prose fallback: err = %v", fallback)
+	}
+	// With neither an extension nor a parseable message, there is no guess.
+	none := classify([]responseError{{
+		Message:    "slow down, please",
+		Extensions: map[string]any{"code": CodeRateLimited},
+	}})
+	if !errors.As(none, &limited) || limited.RetryAfter != 0 {
+		t.Fatalf("no hint: err = %v", none)
 	}
 }
 

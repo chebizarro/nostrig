@@ -643,19 +643,7 @@ func BuildContextVMCommand(method, recipient string, params any, now time.Time) 
 }
 
 func BuildClaimDispatch(taskID, claimer, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildClaimDispatchAtRevision(taskID, claimer, "", recipient, now)
-}
-
-func BuildClaimDispatchAtRevision(taskID, claimer, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildContextVMCommand("task/claim", recipient, map[string]string{"task_id": taskID, "claimer": claimer, "base_event_id": baseEventID, "dispatch": "fleet-worker"}, now)
-}
-
-func BuildAssignCommand(taskID, assignee, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildAssignCommandAtRevision(taskID, assignee, "", recipient, now)
-}
-
-func BuildAssignCommandAtRevision(taskID, assignee, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {
-	return BuildContextVMCommand("task/assign", recipient, map[string]string{"task_id": taskID, "assignee": assignee, "base_event_id": baseEventID}, now)
+	return BuildContextVMCommand("task/claim", recipient, map[string]string{"task_id": taskID, "claimer": claimer, "base_event_id": "", "dispatch": "fleet-worker"}, now)
 }
 
 func BuildCloseCommandAtRevision(taskID, baseEventID, recipient string, now time.Time) (*gonostr.Event, error) {

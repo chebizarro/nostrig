@@ -75,7 +75,7 @@ func (p *Pipeline) Export(ctx context.Context, opts FetchOptions) (*FetchResult,
 
 	seedRelays := dedupeStrings(opts.Relays)
 	if len(seedRelays) == 0 {
-		seedRelays = defaultRelays()
+		return nil, fmt.Errorf("no relays configured: pass --relay or set NOSTR_RELAYS")
 	}
 
 	// Phase A: find repo announcement (30617) by d tag (and optional owner)
@@ -335,15 +335,6 @@ func (p *Pipeline) fetchStatuses(ctx context.Context, relays []string, roots []*
 
 	resolved := nip34.ResolveStatuses(events, rootIDs, trustedAuthors)
 	return resolved.Trusted, nil
-}
-
-func defaultRelays() []string {
-	// Sensible defaults; users can override/extend with --relay.
-	return []string{
-		"wss://relay.damus.io",
-		"wss://nos.lol",
-		"wss://relay.nostr.band",
-	}
 }
 
 func dedupeStrings(in []string) []string {

@@ -324,17 +324,6 @@ func TestBuildContextVMCommand(t *testing.T) {
 	if method, _ := TagFirst(ev, "method"); method != "task/claim" {
 		t.Fatalf("method=%q", method)
 	}
-
-	ev, err = BuildAssignCommand("task-1", "agent-b", "recipient-pubkey", time.Unix(2, 0))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ev.Kind != KindContextVMIntent {
-		t.Fatalf("assign kind=%d", ev.Kind)
-	}
-	if method, _ := TagFirst(ev, "method"); method != "task/assign" {
-		t.Fatalf("assign method=%q", method)
-	}
 }
 
 func TestTaskStateIndexesStableGiteaLinkAndStatusOrigin(t *testing.T) {
