@@ -1,16 +1,12 @@
 # Agent Instructions
 
-This project uses **bd** (beads) for issue tracking. Run `bd prime` for full workflow context.
+Issue-tracker and session-close rules live in the managed Beads block at the
+bottom of this file. It is the single source; do not restate it here.
 
-## Quick Reference
+## Build & Test
 
-```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work atomically
-bd close <id>         # Complete work
-bd dolt push          # Push beads data to remote
-```
+This is a Go repository. The gate is `make check`. Web-only changes can use
+`make web-check`, which `make check` already includes.
 
 ## Non-Interactive Shell Commands
 

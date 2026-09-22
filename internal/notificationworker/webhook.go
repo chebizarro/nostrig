@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chebizarro/nostrig/internal/netpolicy"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -411,7 +412,7 @@ func validateWebhookHost(host string) error {
 		return fmt.Errorf("endpoint host is not canonical")
 	}
 	if address, err := netip.ParseAddr(host); err == nil {
-		if !publicWebhookAddress(address) {
+		if !netpolicy.PublicUnicast(address) {
 			return fmt.Errorf("endpoint IP address is not public")
 		}
 		return nil
@@ -456,42 +457,12 @@ var (
 	errWebhookResolutionFailed = errors.New("webhook endpoint resolution failed")
 	errWebhookAddressRejected  = errors.New("webhook endpoint address rejected")
 	errWebhookTLSHandshake     = errors.New("webhook TLS handshake failed")
-	publicIPv6WebhookPrefix    = netip.MustParsePrefix("2000::/3")
-	blockedWebhookPrefixes     = []netip.Prefix{
-		netip.MustParsePrefix("0.0.0.0/8"),
-		netip.MustParsePrefix("10.0.0.0/8"),
-		netip.MustParsePrefix("100.64.0.0/10"),
-		netip.MustParsePrefix("127.0.0.0/8"),
-		netip.MustParsePrefix("169.254.0.0/16"),
-		netip.MustParsePrefix("172.16.0.0/12"),
-		netip.MustParsePrefix("192.0.0.0/24"),
-		netip.MustParsePrefix("192.0.2.0/24"),
-		netip.MustParsePrefix("192.88.99.0/24"),
-		netip.MustParsePrefix("192.168.0.0/16"),
-		netip.MustParsePrefix("198.18.0.0/15"),
-		netip.MustParsePrefix("198.51.100.0/24"),
-		netip.MustParsePrefix("203.0.113.0/24"),
-		netip.MustParsePrefix("224.0.0.0/4"),
-		netip.MustParsePrefix("240.0.0.0/4"),
-		netip.MustParsePrefix("::/128"),
-		netip.MustParsePrefix("::1/128"),
-		netip.MustParsePrefix("64:ff9b::/96"),
-		netip.MustParsePrefix("64:ff9b:1::/48"),
-		netip.MustParsePrefix("100::/64"),
-		netip.MustParsePrefix("2001::/23"),
-		netip.MustParsePrefix("2001:db8::/32"),
-		netip.MustParsePrefix("2002::/16"),
-		netip.MustParsePrefix("3fff::/20"),
-		netip.MustParsePrefix("fc00::/7"),
-		netip.MustParsePrefix("fe80::/10"),
-		netip.MustParsePrefix("ff00::/8"),
-	}
 )
 
 func publicWebhookAddresses(ctx context.Context, resolver webhookResolver, host string) ([]netip.Addr, error) {
 	if address, err := netip.ParseAddr(host); err == nil {
 		address = address.Unmap()
-		if !publicWebhookAddress(address) {
+		if !netpolicy.PublicUnicast(address) {
 			return nil, errWebhookAddressRejected
 		}
 		return []netip.Addr{address}, nil
@@ -503,7 +474,7 @@ func publicWebhookAddresses(ctx context.Context, resolver webhookResolver, host 
 	unique := make(map[netip.Addr]struct{}, len(addresses))
 	for _, address := range addresses {
 		address = address.Unmap()
-		if !publicWebhookAddress(address) {
+		if !netpolicy.PublicUnicast(address) {
 			return nil, errWebhookAddressRejected
 		}
 		unique[address] = struct{}{}
@@ -514,26 +485,6 @@ func publicWebhookAddresses(ctx context.Context, resolver webhookResolver, host 
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Less(out[j]) })
 	return out, nil
-}
-
-func publicWebhookAddress(address netip.Addr) bool {
-	address = address.Unmap()
-	if address.Is6() && !publicIPv6WebhookPrefix.Contains(address) {
-		// IANA currently allocates global IPv6 unicast from 2000::/3. Go's
-		// IsGlobalUnicast also accepts reserved space outside that allocation.
-		return false
-	}
-	if !address.IsValid() || !address.IsGlobalUnicast() || address.IsPrivate() ||
-		address.IsLoopback() || address.IsLinkLocalUnicast() || address.IsLinkLocalMulticast() ||
-		address.IsMulticast() || address.IsUnspecified() {
-		return false
-	}
-	for _, prefix := range blockedWebhookPrefixes {
-		if prefix.Contains(address) {
-			return false
-		}
-	}
-	return true
 }
 
 type pinnedWebhookDialer struct {

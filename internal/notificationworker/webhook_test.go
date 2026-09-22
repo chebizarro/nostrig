@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/chebizarro/nostrig/internal/indexstore"
+	"github.com/chebizarro/nostrig/internal/netpolicy"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -257,8 +258,8 @@ func TestWebhookAddressPolicyRejectsEveryNonPublicClass(t *testing.T) {
 	}
 	for raw, want := range tests {
 		t.Run(raw, func(t *testing.T) {
-			if got := publicWebhookAddress(netip.MustParseAddr(raw)); got != want {
-				t.Fatalf("publicWebhookAddress(%s)=%t want %t", raw, got, want)
+			if got := netpolicy.PublicUnicast(netip.MustParseAddr(raw)); got != want {
+				t.Fatalf("netpolicy.PublicUnicast(%s)=%t want %t", raw, got, want)
 			}
 		})
 	}

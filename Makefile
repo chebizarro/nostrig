@@ -528,7 +528,7 @@ acceptance-postgres:
 
 # `web-check` is last because it is the slowest and the most likely to fail for
 # a reason a Go change did not cause; the Go gates still report first.
-check: tidy-check test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-postgres web-check
+check: tidy-check nostr-fork-verify test vet race api-contract acceptance-team acceptance-development-automation acceptance-api-ecosystem acceptance-ops-hardening acceptance-identity acceptance-replacement acceptance-postgres web-check
 
 test-full: check fuzz-smoke acceptance-contract acceptance-smoke deployment-check
 

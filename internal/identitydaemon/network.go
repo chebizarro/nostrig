@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/chebizarro/nostrig/internal/netpolicy"
 )
 
 type HTTPDoer interface {
@@ -50,7 +52,7 @@ func (f PinnedClientFactory) Client(ctx context.Context, issuer string) (HTTPDoe
 	uniq := map[netip.Addr]struct{}{}
 	for _, a := range addresses {
 		a = a.Unmap()
-		if !publicAddress(a) {
+		if !netpolicy.PublicUnicast(a) {
 			return nil, errors.New("OIDC issuer resolved to a non-public address")
 		}
 		uniq[a] = struct{}{}
@@ -136,22 +138,6 @@ func canonicalHTTPS(raw string) (*url.URL, string, string, string, error) {
 	}
 	origin := "https://" + net.JoinHostPort(host, port)
 	return u, host, port, origin, nil
-}
-func publicAddress(a netip.Addr) bool {
-	a = a.Unmap()
-	if !a.IsValid() || !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsUnspecified() {
-		return false
-	}
-	blocked := []string{"0.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "::1/128", "64:ff9b::/96", "100::/64", "2001:db8::/32", "fc00::/7", "fe80::/10", "ff00::/8"}
-	for _, s := range blocked {
-		if netip.MustParsePrefix(s).Contains(a) {
-			return false
-		}
-	}
-	if a.Is6() && !netip.MustParsePrefix("2000::/3").Contains(a) {
-		return false
-	}
-	return true
 }
 
 func requireSameOrigin(issuer, endpoint string) error {
