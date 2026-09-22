@@ -343,84 +343,30 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 	}
 	switch descriptor.Handler {
-	case handleMemoryMutation:
-		return nil, fmt.Errorf("memory mutations require durable dual-write execution")
-	case handleFormulaPublish:
-		return nil, fmt.Errorf("formula publication requires durable dual-write execution")
-	case handleMoleculePour, handleMoleculePromote, handleMoleculeBurn:
-		return nil, fmt.Errorf("molecule mutation requires durable grouped dual-write execution")
-	case handleMoleculeGateRespond:
-		return nil, fmt.Errorf("gate response requires durable dual-write execution")
-	case handleEpicCloseEligible:
-		return nil, fmt.Errorf("epic close eligibility requires durable dual-write execution")
-	case handleOrganizationPublish, handleTeamPublish, handleGrantIssue, handleGrantDelegate, handleGrantRevoke, handleGrantRotateKey:
-		return nil, fmt.Errorf("team policy mutation requires durable dual-write execution")
-	case handleWorkflowPublish:
-		return nil, fmt.Errorf("workflow configuration publication requires durable dual-write execution")
-	case handleTemplatePublish:
-		return nil, fmt.Errorf("template publication requires durable dual-write execution")
 	case handleTemplateQuery:
 		return h.dispatchTemplateQuery(ctx, descriptor, p)
-	case handleProjectPublish:
-		return nil, fmt.Errorf("project publication requires durable dual-write execution")
-	case handleCustomerPublish:
-		return nil, fmt.Errorf("customer publication requires durable dual-write execution")
-	case handleConversationMutation, handleConversationOriginsPublish:
-		return nil, fmt.Errorf("conversation publication requires durable dual-write execution")
 	case handleConversationQuery:
 		return h.dispatchConversationQuery(ctx, p)
-	case handleSLAPolicyPublish:
-		return nil, fmt.Errorf("sla policy publication requires durable dual-write execution")
-	case handleIdentityAuthorityPublish, handleIdentityBindingPublish:
-		return nil, fmt.Errorf("identity publication requires durable dual-write execution")
 	case handleSLAPolicyQuery:
 		return h.dispatchSLAPolicyQuery(ctx, p)
-	case handleAbuseBudgetPublish:
-		return nil, fmt.Errorf("abuse budget publication requires durable dual-write execution")
 	case handleAbuseBudgetQuery:
 		return h.dispatchAbuseBudgetQuery(ctx, p)
-	case handleRetentionPolicyPublish:
-		return nil, fmt.Errorf("retention policy publication requires durable dual-write execution")
-	case handleCompactionPublish:
-		return nil, fmt.Errorf("compaction record publication requires durable dual-write execution")
 	case handleRetentionPolicyQuery:
 		return h.dispatchRetentionPolicyQuery(ctx, p)
-	case handleRoutingRulesPublish:
-		return nil, fmt.Errorf("routing rules publication requires durable dual-write execution")
 	case handleRoutingRulesQuery:
 		return h.dispatchRoutingRulesQuery(ctx, p)
-	case handleCyclePublish:
-		return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
-	case handleSavedViewPublish:
-		return nil, fmt.Errorf("saved view publication requires durable dual-write execution")
-	case handleDashboardPublish:
-		return nil, fmt.Errorf("dashboard publication requires durable dual-write execution")
-	case handleAppRegistrationPublish:
-		return nil, fmt.Errorf("app registration publication requires durable dual-write execution")
-	case handleAppInstall:
-		return nil, fmt.Errorf("app installation requires durable dual-write execution")
 	case handleDashboardQuery:
 		return h.dispatchDashboardQuery(ctx, descriptor, p, caller, now.UTC())
-	case handleViewIntentPublish:
-		return nil, fmt.Errorf("view intent publication requires durable dual-write execution")
 	case handleIntakeQuery:
 		return h.dispatchIntakeQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleTaskQuery:
 		return h.dispatchTaskQuery(ctx, descriptor, p, projectionVisibility)
 	case handleSavedViewQuery:
 		return h.dispatchSavedViewQuery(ctx, descriptor, p, caller, now.UTC())
-	case handleNotificationPreferencesPublish:
-		return nil, fmt.Errorf("notification preferences publication requires durable dual-write execution")
-	case handleInboxStatePublish:
-		return nil, fmt.Errorf("inbox state publication requires durable dual-write execution")
-	case handleNotificationDeliveryPublish:
-		return nil, fmt.Errorf("notification delivery requires durable dual-write execution")
 	case handleNotificationPreferencesQuery:
 		return h.dispatchNotificationPreferencesQuery(ctx, p, caller)
 	case handleInboxQuery:
 		return h.dispatchInboxQuery(ctx, p, caller, now.UTC())
-	case handleCycleRollover:
-		return nil, fmt.Errorf("cycle rollover requires durable dual-write execution")
 	case handleCycleQuery:
 		return h.dispatchCycleQuery(ctx, descriptor, p, now.UTC())
 	case handleWorkflowQuery:
@@ -429,8 +375,6 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return h.dispatchProjectQuery(ctx, descriptor, p, projectionVisibility)
 	case handleRoadmapQuery:
 		return h.dispatchRoadmapQuery(ctx, p, projectionVisibility)
-	case handleProjectHealthPublish:
-		return nil, fmt.Errorf("project health publication requires durable dual-write execution")
 	case handleMemoryQuery:
 		return h.dispatchMemoryQuery(ctx, descriptor, p, caller, now.UTC())
 	case handleTeamPolicyQuery:
@@ -957,8 +901,6 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			r["purged"] = true
 		}
 		return r, nil
-	case handleTaskSupersede:
-		return nil, fmt.Errorf("task/supersede requires durable grouped dual-write execution")
 	case handleTaskQualityStatus:
 		ids := paramList(p, "task_ids")
 		if id := get("task_id"); id != "" {
@@ -1025,6 +967,14 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		h.annotateQueueQuality(ctx, r, availableQueueIDs(record, now))
 		return r, nil
 	default:
+		// Every mutation reaching the synchronous legacy dispatch path requires
+		// the durable dual-write executor. The queries and the task/queue/
+		// comment/claim mutations that can run here have explicit arms above;
+		// anything else with a mutation kind is refused rather than executed,
+		// collapsing what used to be 29 identical per-family refusal arms.
+		if descriptor.Mutation != MutationNone {
+			return nil, fmt.Errorf("%s requires durable dual-write execution", method)
+		}
 		return nil, fmt.Errorf("unsupported method %q", method)
 	}
 }
