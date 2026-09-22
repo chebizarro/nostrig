@@ -47,11 +47,15 @@ func canonicalizeDDL(sql, dialect string) string {
 		body = word("INTEGER").ReplaceAllString(body, "~INT~")
 		body = word("TEXT").ReplaceAllString(body, "~TXT~")
 	case "postgres":
-		// Collapse the collated form before the bare-TEXT rule can grab it.
+		// Only the COLLATE "C" form is the accepted counterpart of SQLite TEXT.
+		// A bare Postgres TEXT is deliberately left un-normalized so it diverges
+		// and fails the comparison: the collation is load-bearing (replay order,
+		// cursor paging and digest inputs are all ORDER BY text), and folding
+		// bare TEXT into the neutral token here would make this test unable to
+		// detect the one delta it exists to enforce.
 		body = regexp.MustCompile(`\bTEXT COLLATE "C"`).ReplaceAllString(body, "~TXT~")
 		body = word("BYTEA").ReplaceAllString(body, "~BYTES~")
 		body = word("BIGINT").ReplaceAllString(body, "~INT~")
-		body = word("TEXT").ReplaceAllString(body, "~TXT~")
 	default:
 		panic("unknown dialect " + dialect)
 	}
