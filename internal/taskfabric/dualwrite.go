@@ -362,9 +362,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			}
 			preparer := h.MoleculeMutations
 			if preparer == nil {
-				preparer, _ = h.Ledger.(MoleculePreparingLedger)
-			}
-			if preparer == nil {
 				return nil, fmt.Errorf("handler does not support molecule pour preparation")
 			}
 			group, err = preparer.PrepareMoleculePour(ctx, pour)
@@ -411,9 +408,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.GateMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(GatePreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support gate response preparation")
 		}
 		bundle, err := preparer.PrepareGateResponse(ctx, GateResponseMutationRequest{CommandID: event.ID.Hex(), CommandSigner: caller,
@@ -433,9 +427,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("team policy mutation requires durable dual-write execution")
 		}
 		preparer := h.TeamPolicyMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(TeamPolicyPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support team policy preparation")
 		}
@@ -524,9 +515,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.WorkflowMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(WorkflowConfigurationPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support workflow configuration preparation")
 		}
 		workflowEvent, err := decodeSignedEventParam(params, "workflow_event")
@@ -558,9 +546,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("template publication requires durable dual-write execution")
 		}
 		preparer := h.TemplateMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(TemplatePreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support template preparation")
 		}
@@ -596,9 +581,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("triage publication requires durable dual-write execution")
 		}
 		preparer := h.TriageMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(TriagePreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support triage preparation")
 		}
@@ -645,9 +627,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.ProjectHealthMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(ProjectHealthPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support project health preparation")
 		}
 		healthEvent, err := decodeSignedEventParam(params, "health_event")
@@ -681,9 +660,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("customer publication requires durable dual-write execution")
 		}
 		preparer := h.CustomerMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(CustomerPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support customer preparation")
 		}
@@ -728,9 +704,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.ConversationMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(ConversationPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support conversation preparation")
 		}
 		var bundle *MutationBundle
@@ -773,9 +746,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.SLAPolicyMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(SLAPolicyPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support sla policy preparation")
 		}
 		entityEvent, decodeErr := decodeSignedEventParam(params, "sla_policy_event")
@@ -800,9 +770,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("abuse budget publication requires durable dual-write execution")
 		}
 		preparer := h.AbuseBudgetMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(AbuseBudgetPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support abuse budget preparation")
 		}
@@ -829,9 +796,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.RetentionMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(RetentionPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support retention preparation")
 		}
 		entityEvent, decodeErr := decodeSignedEventParam(params, "retention_policy_event")
@@ -856,9 +820,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("compaction record publication requires durable dual-write execution")
 		}
 		preparer := h.RetentionMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(RetentionPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support retention preparation")
 		}
@@ -887,9 +848,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("identity publication requires durable dual-write execution")
 		}
 		preparer := h.IdentityMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(IdentityPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support identity preparation")
 		}
@@ -927,9 +885,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.RoutingRulesMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(RoutingRulesPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support routing rules preparation")
 		}
 		entityEvent, decodeErr := decodeSignedEventParam(params, "routing_rules_event")
@@ -954,9 +909,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("project publication requires durable dual-write execution")
 		}
 		preparer := h.ProjectMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(ProjectPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support project preparation")
 		}
@@ -1003,9 +955,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
 		}
 		preparer := h.CycleMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(CyclePreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support cycle preparation")
 		}
@@ -1060,9 +1009,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.SavedViewMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(SavedViewPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support saved view preparation")
 		}
 		viewEvent, err := decodeSignedEventParam(params, "view_event")
@@ -1111,9 +1057,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.DashboardMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(DashboardPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support dashboard preparation")
 		}
 		dashboardEvent, err := decodeSignedEventParam(params, "dashboard_event")
@@ -1158,9 +1101,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("app registration publication requires durable dual-write execution")
 		}
 		preparer := h.AppRegistrationMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(AppRegistrationPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support app registration preparation")
 		}
@@ -1207,9 +1147,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.ViewIntentMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(ViewUserIntentPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support view intent preparation")
 		}
 		intentEvent, err := decodeSignedEventParam(params, "intent_event")
@@ -1241,9 +1178,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("notification state publication requires durable dual-write execution")
 		}
 		preparer := h.NotificationStateMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(NotificationStatePreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support notification state preparation")
 		}
@@ -1289,9 +1223,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, fmt.Errorf("notification delivery requires durable dual-write execution")
 		}
 		preparer := h.NotificationDeliveries
-		if preparer == nil {
-			preparer, _ = h.Ledger.(NotificationDeliveryPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support notification delivery preparation")
 		}
@@ -1369,9 +1300,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		}
 		preparer := h.FormulaMutations
 		if preparer == nil {
-			preparer, _ = h.Ledger.(FormulaPreparingLedger)
-		}
-		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support formula publication preparation")
 		}
 		bundle, err := preparer.PrepareFormulaPublish(ctx, FormulaPublishRequest{Repository: entity.Scope, ExpectedEventID: stringParam(params, "expected_event_id"), SignedEntity: cloneNostrEvent(*formulaEvent), CommandID: event.ID.Hex(), CommandSigner: caller})
@@ -1399,9 +1327,6 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, err
 		}
 		preparer := h.MemoryMutations
-		if preparer == nil {
-			preparer, _ = h.Ledger.(MemoryPreparingLedger)
-		}
 		if preparer == nil {
 			return nil, fmt.Errorf("handler does not support memory mutation preparation")
 		}
