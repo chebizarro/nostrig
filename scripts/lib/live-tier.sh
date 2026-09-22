@@ -83,11 +83,22 @@ wait_relays() {
 # For the compat corpus this is defence in depth rather than the primary guard:
 # test/compat/beads/compat_live_test.go:36 states it never calls t.Skip and
 # fails instead, so this catches subtest skips beneath it.
-# Not covered here: a run that executed no tests at all (mis-typed -run, wrong
-# build tag) exits 0 with no "--- SKIP" line and still reports PASS. Tracked
-# separately; see the live-tier false-PASS issue in beads.
 assert_no_skip() {
 	if grep -q -- '--- SKIP' "$1"; then
 		fail "the live tier skipped despite configured relays; it certified nothing"
+	fi
+}
+
+# A run that executed nothing is not a pass. A mis-typed -run filter or a wrong
+# build tag makes `go test` exit 0 having selected no tests: it emits no
+# "--- SKIP" line for assert_no_skip to catch, prints "no tests to run", and
+# still reports PASS — the same false confidence assert_no_skip exists to
+# prevent, one level up. Both tiers run `go test -v`, so every executed test
+# emits a "--- PASS:" line; requiring at least one proves a test actually ran.
+assert_tests_ran() {
+	local ran
+	ran=$(grep -c -- '--- PASS:' "$1" || true)
+	if [ "$ran" -eq 0 ]; then
+		fail "the live tier executed no tests (mis-typed -run or wrong build tag); it certified nothing"
 	fi
 }

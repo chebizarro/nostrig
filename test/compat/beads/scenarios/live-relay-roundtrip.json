@@ -66,7 +66,7 @@
         "golden": "golden/live-relay-roundtrip/create-a.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/create-a.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -141,7 +141,7 @@
         "golden": "golden/live-relay-roundtrip/create-b.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/create-b.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -226,7 +226,7 @@
         "golden": "golden/live-relay-roundtrip/list-created.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/list-created.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -287,7 +287,7 @@
         "golden": "golden/live-relay-roundtrip/dep-add.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/dep-add.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -480,7 +480,7 @@
         "golden": "golden/live-relay-roundtrip/list-after-refusal.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/list-after-refusal.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -525,7 +525,7 @@
         "golden": "golden/live-relay-roundtrip/comment-add.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/comment-add.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -618,7 +618,7 @@
         "golden": "golden/live-relay-roundtrip/comment-list.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/comment-list.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -844,7 +844,7 @@
         "golden": "golden/live-relay-roundtrip/import.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/import.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -1095,7 +1095,7 @@
         "golden": "golden/live-relay-roundtrip/create-aliased.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/create-aliased.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -1180,7 +1180,7 @@
         "golden": "golden/live-relay-roundtrip/show-aliased.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-roundtrip/show-aliased.stderr"
+        "empty": true
       },
       "normalize": [
         {

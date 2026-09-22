@@ -59,7 +59,7 @@
         "golden": "golden/live-relay-restart/create-before.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-restart/create-before.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -239,7 +239,7 @@
         "golden": "golden/live-relay-restart/list-recovered.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-restart/list-recovered.stderr"
+        "empty": true
       },
       "normalize": [
         {
@@ -291,7 +291,7 @@
         "golden": "golden/live-relay-restart/list-after-restart.stdout"
       },
       "stderr": {
-        "golden": "golden/live-relay-restart/list-after-restart.stderr"
+        "empty": true
       },
       "normalize": [
         {

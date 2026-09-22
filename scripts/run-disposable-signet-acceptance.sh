@@ -53,14 +53,10 @@ until curl -fsS "http://127.0.0.1:$health_port/health" >/dev/null 2>&1; do
   sleep 2
 done
 
-# Use the daemon's own derived bunker pubkey. This avoids coupling the harness
-# to a second implementation's secret-to-xonly-pubkey conversion.
-bunker_pk=$(docker compose -f "$compose_file" logs --no-color signetd \
-  | sed -n 's/.*p-tag=\([0-9a-f][0-9a-f]*\)).*/\1/p' | tail -n 1)
-case "$bunker_pk" in
-  [0-9a-f][0-9a-f]*) test "${#bunker_pk}" -eq 64 ;;
-  *) printf '%s\n' 'could not resolve Signet bunker pubkey from startup log' >&2; exit 1 ;;
-esac
+# bunker_pk was derived above with nak from bunker_sk. A NIP-46 bunker's
+# identity IS the x-only public key of the nsec signetd runs as, so nak's
+# derivation is signetd's identity by definition — there is no second
+# conversion to reconcile and nothing to recover from startup-log prose.
 
 # Signet intentionally ignores management events during its ten-second
 # post-start replay-safety window. Provision only after that boundary.
@@ -90,13 +86,9 @@ docker compose -f "$compose_file" exec -T \
   '{"default":"deny","allow_clients":["*"],"allow_methods":["connect","sign_event"],"allow_kinds":[1,30900]}' \
   >"$work_dir/policy.out"
 
-bunker_url=$(printf '%s' "$bunker_url" | sed \
-  -e 's#ws%3A%2F%2Frelay-1%3A8080#ws%3A%2F%2F127.0.0.1%3A17001#g' \
-  -e 's#ws%3A%2F%2Frelay-2%3A8080#ws%3A%2F%2F127.0.0.1%3A17002#g' \
-  -e 's#ws%3A%2F%2Frelay-3%3A8080#ws%3A%2F%2F127.0.0.1%3A17003#g' \
-  -e 's#ws://relay-1:8080#ws://127.0.0.1:17001#g' \
-  -e 's#ws://relay-2:8080#ws://127.0.0.1:17002#g' \
-  -e 's#ws://relay-3:8080#ws://127.0.0.1:17003#g')
+# No URL rewriting: the test container joins the compose network below, so the
+# bunker URL's compose-internal relay hostnames (relay-1:8080, ...) resolve as
+# they are, and MANIFEST_ACCEPTANCE_RELAYS names the same hostnames.
 
 umask 077
 {
@@ -105,7 +97,7 @@ umask 077
   printf 'SIGNET_BUNKER_NSEC=%s\n' "$bunker_nsec"
   printf 'SIGNET_PROVISIONER_PUBKEYS=%s\n' "$provisioner_pk"
   printf 'SIGNET_HEALTH_HOST_PORT=%s\n' "$health_port"
-  printf 'MANIFEST_ACCEPTANCE_RELAYS=ws://127.0.0.1:17001,ws://127.0.0.1:17002,ws://127.0.0.1:17003\n'
+  printf 'MANIFEST_ACCEPTANCE_RELAYS=ws://relay-1:8080,ws://relay-2:8080,ws://relay-3:8080\n'
   printf 'MANIFEST_ACCEPTANCE_BUNKER_URL=%s\n' "$bunker_url"
   printf 'MANIFEST_ACCEPTANCE_CLIENT_SECRET=%s\n' "$client_secret"
   printf 'MANIFEST_ACCEPTANCE_COMPOSE_FILE=/src/test/acceptance/compose.yaml\n'
@@ -113,7 +105,15 @@ umask 077
   printf 'MANIFEST_ACCEPTANCE_RUN=%s\n' "$acceptance_run"
 } >"$work_dir/test.env"
 
-if ! docker run --rm --network host \
+# Join the acceptance compose network so the Signet bunker URL's internal relay
+# hostnames resolve inside the test container. The network is read from the
+# running signetd container rather than reconstructed from the project name.
+signetd_cid=$(docker compose -f "$compose_file" ps -q signetd)
+network=$(docker inspect "$signetd_cid" \
+  --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}')
+test -n "$network"
+
+if ! docker run --rm --network "$network" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v "$repo_root:/src" \
   -v "$signet_source:/nostrc:ro" \

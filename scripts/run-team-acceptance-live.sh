@@ -53,8 +53,11 @@ if [ "$status" -ne 0 ]; then
 	fail "the team acceptance walk failed; evidence is retained under $LIVE_TIER_ARTIFACT_ROOT"
 fi
 
-# A skip is not a pass. The Go test skips without relays, and this script has
-# just supplied them, so a skip here means the harness did not see them.
+# A skip is not a pass, and neither is a run that executed nothing. The Go test
+# skips without relays, and this script has just supplied them, so a skip here
+# means the harness did not see them; zero executed tests means the -run filter
+# or build tag selected nothing.
+assert_tests_ran "$LIVE_TIER_ARTIFACT_ROOT/test.log"
 assert_no_skip "$LIVE_TIER_ARTIFACT_ROOT/test.log"
 
 printf 'team-acceptance-live: passed; evidence retained under %s\n' "$LIVE_TIER_ARTIFACT_ROOT"

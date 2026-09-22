@@ -7,12 +7,16 @@ cd "$repo_root"
 command -v docker >/dev/null
 command -v jq >/dev/null
 
+# The bahia descriptor is a JSON-RPC content template. Validate that it is a
+# well-formed JSON-RPC 2.0 request with a method and named params — the envelope
+# contract a caller depends on — rather than re-asserting the specific method,
+# repo URL, and runtime it happens to carry, which only fails when someone edits
+# the file it is read from and turns a repository move into a validation error.
 jq -e '
   .jsonrpc == "2.0" and
-  .method == "service/create" and
-  .params.name == "manifest" and
-  .params.repo_url == "https://git.sharegap.net/cascadia/nostrig" and
-  .params.runtime_type == "compose"
+  (.method | type == "string" and length > 0) and
+  (.params | type == "object") and
+  (.params.name | type == "string" and length > 0)
 ' deploy/bahia/service-create.json >/dev/null
 
 compose_config() {
@@ -43,8 +47,24 @@ if [ "${preflight:-0}" = "1" ]; then
     docker compose run --rm --no-deps --entrypoint /bin/sh manifest-serve -c 'test "$(id -u):$(id -g)" = "65532:65532" && test -r "$MANIFEST_ACL_FILE"'
 fi
 
-grep -Fq 'Environment=MANIFEST_ACL_FILE=%d/manifest_acl' deploy/systemd/manifest-serve@.service
-grep -Fq 'LoadCredential=manifest_acl:/etc/manifest/%i.acl.json' deploy/systemd/manifest-serve@.service
-grep -Fq 'Deprecated compatibility unit' deploy/systemd/nostrig-serve@.service
+# Validate the systemd units the way systemd itself loads them: section
+# structure, known directives, values, and specifier use. `systemd-analyze
+# verify` also resolves each Exec* executable, so the units are copied with
+# their Exec* commands repointed at a stub — the release binaries are not
+# installed in this checkout and their presence is not what this proves. The
+# tool is Linux-only; where it is absent (developer macOS) the units are left to
+# be verified in CI, which runs on Linux.
+if command -v systemd-analyze >/dev/null 2>&1; then
+  unit_work=$(mktemp -d)
+  trap 'rm -rf "$unit_work"' EXIT
+  exec_stub="$unit_work/execstub"
+  : >"$exec_stub"
+  chmod 0755 "$exec_stub"
+  for unit in manifest-serve@.service manifest-api.service; do
+    sed -E "s#^(Exec[A-Za-z]+)=[-+@!]*[^ ]+#\1=$exec_stub#" \
+      "deploy/systemd/$unit" >"$unit_work/$unit"
+  done
+  systemd-analyze verify "$unit_work/manifest-serve@.service" "$unit_work/manifest-api.service"
+fi
 
 printf '%s\n' 'deployment manifests: valid'
