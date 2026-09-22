@@ -11,6 +11,7 @@ import (
 	beadspb "github.com/chebizarro/nostrig/gen/beads"
 	"github.com/chebizarro/nostrig/internal/coordination"
 	"github.com/chebizarro/nostrig/internal/dependency"
+	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 	"google.golang.org/protobuf/proto"
@@ -243,7 +244,7 @@ func checkTaskBase(current *TaskRecord, expected string) error {
 		err := &ConflictError{Resource: "task", Reason: "stale_revision", ExpectedEventID: expected, ActualEventID: actual}
 		if current != nil && current.Issue != nil {
 			err.Assignee = current.Issue.Assignee
-			err.Status = statusString(current.Issue)
+			err.Status = nip34.StatusString(current.Issue.Status)
 		}
 		return err
 	}
@@ -357,22 +358,6 @@ func availableQueueIDs(record *QueueRecord, now time.Time) []string {
 		}
 	}
 	return out
-}
-
-func statusString(issue *beadspb.Issue) string {
-	if issue == nil {
-		return ""
-	}
-	switch issue.Status {
-	case beadspb.Status_STATUS_IN_PROGRESS:
-		return "in_progress"
-	case beadspb.Status_STATUS_BLOCKED:
-		return "blocked"
-	case beadspb.Status_STATUS_CLOSED:
-		return "closed"
-	default:
-		return "open"
-	}
 }
 
 func eventID(ev *gonostr.Event) string {

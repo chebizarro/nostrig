@@ -13,8 +13,17 @@ import (
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
 
+// buildClaimCommand builds a task/claim command the way the shipping CLI does
+// (cmd/manifest/main.go), through the generic BuildContextVMCommand, so the
+// conformance tests certify the server against a command a real client emits.
+func buildClaimCommand(recipient string, now time.Time) (*gonostr.Event, error) {
+	return nip34.BuildContextVMCommand("task/claim", recipient, map[string]string{
+		"task_id": "task-1", "claimer": "agent-a", "base_event_id": "", "dispatch": "fleet-worker",
+	}, now)
+}
+
 func TestMatchContextVMResponseByEventTag(t *testing.T) {
-	cmd, err := nip34.BuildClaimDispatch("task-1", "agent-a", "recipient", time.Unix(1, 0))
+	cmd, err := buildClaimCommand("recipient", time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +77,7 @@ func (s *responseWaitSource) Subscribe(ctx context.Context, _ []string, _ gonost
 }
 
 func TestPreparedResponseWaiterObservesFastResponseAndRejectsWrongAuthor(t *testing.T) {
-	command, err := nip34.BuildClaimDispatch("task-1", "agent-a", fmt.Sprintf("%064x", 9), time.Unix(1, 0))
+	command, err := buildClaimCommand(fmt.Sprintf("%064x", 9), time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +113,7 @@ func TestPreparedResponseWaiterObservesFastResponseAndRejectsWrongAuthor(t *test
 }
 
 func TestPreparedResponseWaitWaitsForReadinessAndKeepsEarlyResponse(t *testing.T) {
-	command, err := nip34.BuildClaimDispatch("task-1", "agent-a", fmt.Sprintf("%064x", 9), time.Unix(1, 0))
+	command, err := buildClaimCommand(fmt.Sprintf("%064x", 9), time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +173,7 @@ func TestWrappedResponseWaiterDecryptsCorrelatesAndSurvivesSubscriptionClosure(t
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, err := nip34.BuildClaimDispatch("task-1", "agent-a", serverKey.Public().Hex(), time.Unix(1, 0))
+	command, err := buildClaimCommand(serverKey.Public().Hex(), time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +243,7 @@ func signedResponseEvent(t *testing.T, command *gonostr.Event, key gonostr.Secre
 }
 
 func TestMatchContextVMResponseRejectsUncorrelated(t *testing.T) {
-	cmd, err := nip34.BuildClaimDispatch("task-1", "agent-a", "recipient", time.Unix(1, 0))
+	cmd, err := buildClaimCommand("recipient", time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +255,7 @@ func TestMatchContextVMResponseRejectsUncorrelated(t *testing.T) {
 }
 
 func TestMatchContextVMResponsePreservesStructuredError(t *testing.T) {
-	cmd, err := nip34.BuildClaimDispatch("task-1", "agent-a", "recipient", time.Unix(1, 0))
+	cmd, err := buildClaimCommand("recipient", time.Unix(1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +317,7 @@ func TestWrappedResponseWaiterAcceptsGiftWrapStampedBeforeItsCommand(t *testing.
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	command, err := nip34.BuildClaimDispatch("task-1", "agent-a", serverKey.Public().Hex(), now)
+	command, err := buildClaimCommand(serverKey.Public().Hex(), now)
 	if err != nil {
 		t.Fatal(err)
 	}

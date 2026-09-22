@@ -28,13 +28,12 @@ const reconciliationRequiredCode = "reconciliation_required"
 
 // DualWriteConfig contains immutable V3 planner inputs and durable state.
 type DualWriteConfig struct {
-	Enabled                 bool
-	MaterializerStatePath   string
-	ProtocolVersion         string
-	MaterializerVersion     string
-	PolicyReferences        map[string]PolicyReference
-	MigrationAuthorization  materializer.AuthorizationDecision
-	StrictShadowEquivalence bool
+	Enabled                bool
+	MaterializerStatePath  string
+	ProtocolVersion        string
+	MaterializerVersion    string
+	PolicyReferences       map[string]PolicyReference
+	MigrationAuthorization materializer.AuthorizationDecision
 }
 
 func (c DualWriteConfig) materializerConfig() materializer.Config {
@@ -74,9 +73,6 @@ func (c DualWriteConfig) Validate(repositories []string, outboxPath, journalPath
 	}
 	if !hasMutationCapability {
 		return fmt.Errorf("dual-write migration authorization requires mutation capability")
-	}
-	if !c.StrictShadowEquivalence {
-		return fmt.Errorf("dual-write requires strict V2 shadow equivalence")
 	}
 	for _, repository := range cleanStrings(repositories) {
 		policy := c.PolicyReferences[repository]

@@ -52,18 +52,17 @@ func newDualWriteCreateFixture(t *testing.T) *dualWriteCreateFixture {
 	}
 	ledger := &RelayLedger{
 		Signer: signer, CanonicalAuthor: owner, MaterializerState: state,
-		MaterializerConfig:      materializer.Config{ProtocolVersion: "3", MaterializerVersion: "qcb-test"},
-		PolicyReferences:        map[string]PolicyReference{repository: policy},
-		MigrationAuthorization:  allowA1Mutation(),
-		StrictShadowEquivalence: true,
+		MaterializerConfig:     materializer.Config{ProtocolVersion: "3", MaterializerVersion: "qcb-test"},
+		PolicyReferences:       map[string]PolicyReference{repository: policy},
+		MigrationAuthorization: allowA1Mutation(),
 		// A fresh create: no canonical state exists yet.
-		taskStateEvents: func(context.Context, string) ([]*gonostr.Event, error) { return nil, nil },
+		Relays: []string{serveCanonicalRelay(t)},
 	}
 	caller := gonostr.Generate().Public()
 	handler := &Handler{
 		Ledger: ledger, Recipient: owner, Audit: discardAudit{},
 		ACL:       map[string]CallerPolicy{caller.Hex(): {Roles: []Role{RoleAdmin, RoleDispatcher}, Repositories: []string{"*"}}},
-		DualWrite: &DualWriteConfig{Enabled: true, StrictShadowEquivalence: true, PolicyReferences: map[string]PolicyReference{repository: policy}},
+		DualWrite: &DualWriteConfig{Enabled: true, PolicyReferences: map[string]PolicyReference{repository: policy}},
 	}
 	return &dualWriteCreateFixture{
 		handler: handler, repository: repository, caller: caller, recipient: owner,
@@ -197,9 +196,7 @@ func (f *dualWriteCreateFixture) commit(t *testing.T, prepared *PreparedIntent) 
 	// test that substituted the projection instead would never see what that
 	// reader adds to it.
 	published := cloneBundleEventPointer(bundle.CompatibilityEvent)
-	ledger.taskStateEvents = func(context.Context, string) ([]*gonostr.Event, error) {
-		return []*gonostr.Event{published}, nil
-	}
+	ledger.Relays = []string{serveCanonicalRelay(t, published)}
 }
 
 func (f *dualWriteCreateFixture) prepare(t *testing.T, method string, params map[string]any) *PreparedIntent {

@@ -19,6 +19,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/testsupport/fakerelay"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -50,9 +51,9 @@ type claimFixture struct {
 	relay       *RelayLedger
 	coordinator *ClaimCoordinator
 	now         time.Time
+	workers     map[string]string
 	task        *TaskRecord
 	queue       *QueueRecord
-	workers     map[string]string
 }
 
 func newClaimFixture(t *testing.T, mode protocol.CoordinationMode, secret gonostr.SecretKey) *claimFixture {
@@ -117,12 +118,12 @@ func newClaimFixture(t *testing.T, mode protocol.CoordinationMode, secret gonost
 		task:  &TaskRecord{Issue: cloneIssue(baseBundle.ResultIssue), EventID: baseBundle.CompatibilityEvent.ID.Hex(), CreatedAt: baseAt, event: cloneBundleEventPointer(baseBundle.CompatibilityEvent)},
 		queue: &QueueRecord{TaskIDs: []string{"task-1"}, EventID: "queue-base", CreatedAt: baseAt},
 	}
+	// The initial queue projection the coordinator reads back through GetQueue,
+	// signed by the canonical author so the relay fetch verifies it.
+	queueEvent := fakerelay.SignedEvent(t, secret, *nip34.BuildQueueCollectionEventForAuthor(repository, "backlog", []string{"task-1"}, owner, baseAt))
 	fixture.relay = &RelayLedger{
 		Signer: signer, CanonicalAuthor: owner, MaterializerState: state, MaterializerConfig: config,
-		claimTaskLoader: func(_ context.Context, _ string) (*TaskRecord, error) { return cloneTaskRecord(fixture.task), nil },
-		claimQueueLoader: func(_ context.Context, _, _ string) (*QueueRecord, error) {
-			return cloneQueueRecord(fixture.queue), nil
-		},
+		Relays: []string{serveCanonicalRelay(t, baseBundle.CompatibilityEvent, &queueEvent)},
 	}
 	fixture.coordinator = NewClaimCoordinator(ClaimCoordinatorOptions{
 		Ledger: fixture.relay, Policy: fixture.resolver, Signer: signer, Config: config,

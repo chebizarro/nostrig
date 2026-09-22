@@ -248,8 +248,7 @@ func TestDualWriteCutoverConfigurationFailsClosed(t *testing.T) {
 		PolicyReferences: map[string]PolicyReference{
 			repositories[0]: {Coordinate: "30910:owner:policy", EventID: strings.Repeat("a", 64)},
 		},
-		MigrationAuthorization:  materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation}},
-		StrictShadowEquivalence: true,
+		MigrationAuthorization: materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation}},
 	}
 	if err := config.Validate(repositories, "outbox.json", "commands.json"); err == nil || !strings.Contains(err.Error(), repositories[1]) {
 		t.Fatalf("missing repository policy did not fail closed: %v", err)
@@ -257,10 +256,6 @@ func TestDualWriteCutoverConfigurationFailsClosed(t *testing.T) {
 	config.PolicyReferences[repositories[1]] = PolicyReference{Coordinate: "30910:owner:policy", EventID: strings.Repeat("b", 64)}
 	if err := config.Validate(repositories, "outbox.json", "commands.json"); err != nil {
 		t.Fatalf("valid cutover configuration rejected: %v", err)
-	}
-	config.StrictShadowEquivalence = false
-	if err := config.Validate(repositories, "outbox.json", "commands.json"); err == nil {
-		t.Fatal("cutover without strict V2 shadow equivalence was accepted")
 	}
 }
 
@@ -612,7 +607,7 @@ func TestAssignedWorkerClaimsExistingDispatchAttempt(t *testing.T) {
 func TestTaskCloseIntentClosesTask(t *testing.T) {
 	ledger := &memoryLedger{tasks: map[string]*beadspb.Issue{"task-1": {Id: "task-1", Title: "close me", Status: beadspb.Status_STATUS_IN_PROGRESS}}, queues: map[string][]string{}}
 	h := testHandler(ledger)
-	req, _ := nip34.BuildCloseCommandAtRevision("task-1", "", "server", time.Unix(1, 0))
+	req, _ := nip34.BuildContextVMCommand("task/close", "server", map[string]string{"task_id": "task-1", "base_event_id": ""}, time.Unix(1, 0))
 	req.ID, req.PubKey = testID(1), testPubKey(1)
 	if _, err := h.HandleIntent(context.Background(), req, time.Unix(2, 0)); err != nil {
 		t.Fatal(err)
@@ -625,12 +620,12 @@ func TestTaskCloseIntentClosesTask(t *testing.T) {
 func TestQueueEnqueueDequeueRoundTrip(t *testing.T) {
 	ledger := &memoryLedger{tasks: map[string]*beadspb.Issue{"task-1": {Id: "task-1", Title: "queued", Metadata: &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": "30617:owner:repo"}}}}, queues: map[string][]string{}}
 	h := testHandler(ledger)
-	enq, _ := nip34.BuildQueueEnqueueCommandAtRevision("30617:owner:repo", "backlog", "task-1", "", "server", time.Unix(1, 0))
+	enq, _ := nip34.BuildContextVMCommand("queue/enqueue", "server", map[string]string{"repo_addr": "30617:owner:repo", "queue": "backlog", "task_id": "task-1", "base_event_id": ""}, time.Unix(1, 0))
 	enq.ID, enq.PubKey = testID(2), testPubKey(1)
 	if _, err := h.HandleIntent(context.Background(), enq, time.Unix(2, 0)); err != nil {
 		t.Fatal(err)
 	}
-	deq, _ := nip34.BuildQueueDequeueCommandAtRevision("30617:owner:repo", "backlog", ledger.queueRevision("30617:owner:repo", "backlog"), "server", time.Unix(3, 0))
+	deq, _ := nip34.BuildContextVMCommand("queue/dequeue", "server", map[string]string{"repo_addr": "30617:owner:repo", "queue": "backlog", "base_event_id": ledger.queueRevision("30617:owner:repo", "backlog")}, time.Unix(3, 0))
 	deq.ID, deq.PubKey = testID(3), testPubKey(1)
 	resp, err := h.HandleIntent(context.Background(), deq, time.Unix(4, 0))
 	if err != nil {
@@ -676,10 +671,10 @@ func TestValidateIntentRejectsSignatureRecipientAndMethodMismatch(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateIntent(ev, recipient, func(*gonostr.Event) bool { return false }); err == nil {
+	if err := validateIntentEvent(ev, recipient, func(*gonostr.Event) bool { return false }, false); err == nil {
 		t.Fatal("expected invalid signature rejection")
 	}
-	if err := validateIntent(ev, testPubKey(8).Hex(), func(*gonostr.Event) bool { return true }); err == nil {
+	if err := validateIntentEvent(ev, testPubKey(8).Hex(), func(*gonostr.Event) bool { return true }, false); err == nil {
 		t.Fatal("expected recipient mismatch rejection")
 	}
 	for _, tag := range ev.Tags {
@@ -687,7 +682,7 @@ func TestValidateIntentRejectsSignatureRecipientAndMethodMismatch(t *testing.T) 
 			tag[1] = "task/delete"
 		}
 	}
-	if err := validateIntent(ev, recipient, func(*gonostr.Event) bool { return true }); err == nil {
+	if err := validateIntentEvent(ev, recipient, func(*gonostr.Event) bool { return true }, false); err == nil {
 		t.Fatal("expected method tag mismatch rejection")
 	}
 }
@@ -984,7 +979,7 @@ func TestBuildPrimeResponseIncludesOmittedSealed(t *testing.T) {
 	result := &memorysvc.PrimeResult{
 		Repository: "repo", GenerationID: "gen", OmittedSealed: 7,
 		BudgetKind: "bytes", Budget: 1000, Used: 200,
-		Entries:    []memorysvc.PrimeEntry{},
+		Entries: []memorysvc.PrimeEntry{},
 	}
 	response := buildPrimeResponse(result)
 	omitted, ok := response["omitted_sealed"]

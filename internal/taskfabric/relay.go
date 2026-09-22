@@ -44,7 +44,6 @@ type RelayLedger struct {
 	MaterializerConfig      materializer.Config
 	PolicyReferences        map[string]PolicyReference
 	MigrationAuthorization  materializer.AuthorizationDecision
-	StrictShadowEquivalence bool
 	DependencyValidator     *dependency.Validator
 	// Workflow enforces the repository's active workflow configuration before
 	// anything is signed. A nil enforcer leaves every mutation exactly as it
@@ -53,17 +52,6 @@ type RelayLedger struct {
 	// CycleAutoAssignment derives the cycle a task entering started joins. It is
 	// nil until a deployment indexes cycles, and a nil hook assigns nothing.
 	CycleAutoAssignment *cycle.AutoAssignmentHook
-
-	claimTaskLoader  func(context.Context, string) (*TaskRecord, error)
-	claimQueueLoader func(context.Context, string, string) (*QueueRecord, error)
-	// taskStateEvents replaces the relay fetch of canonical task-state events.
-	// It exists so a preparation test can drive the real mutation handlers,
-	// planner, and shadow-equivalence gate without a relay. The seam is the
-	// fetch rather than the assembled record, so a test still reads through
-	// the interchange reader and the content-authoritative reconciliation
-	// metadata exactly as the coordinator does; production leaves it nil and
-	// reads from the configured relays.
-	taskStateEvents func(context.Context, string) ([]*gonostr.Event, error)
 }
 
 var relayMutationLocks sync.Map
@@ -113,13 +101,7 @@ func (l *RelayLedger) getTaskRecord(ctx context.Context, id string) (*TaskRecord
 	if id == "" {
 		return nil, fmt.Errorf("task id is required")
 	}
-	fetch := l.taskStateEvents
-	if fetch == nil {
-		fetch = func(ctx context.Context, id string) ([]*gonostr.Event, error) {
-			return FetchTaskStateEvents(ctx, l.client(), SyncOptions{Relays: l.Relays, TaskIDs: []string{id}, Authors: []string{l.CanonicalAuthor}})
-		}
-	}
-	events, err := fetch(ctx, id)
+	events, err := FetchTaskStateEvents(ctx, l.client(), SyncOptions{Relays: l.Relays, TaskIDs: []string{id}, Authors: []string{l.CanonicalAuthor}})
 	if err != nil {
 		return nil, err
 	}
@@ -899,7 +881,7 @@ func (l *RelayLedger) PrepareClaimMutation(ctx context.Context, request ClaimMut
 		queueLock.Lock()
 		defer queueLock.Unlock()
 		var err error
-		currentQueue, err = l.loadClaimQueue(ctx, repository, queue)
+		currentQueue, err = l.GetQueue(ctx, repository, queue)
 		if err != nil {
 			return nil, err
 		}
@@ -927,7 +909,7 @@ func (l *RelayLedger) PrepareClaimMutation(ctx context.Context, request ClaimMut
 	taskLock := relayMutationLock(author + "|task|" + taskID)
 	taskLock.Lock()
 	defer taskLock.Unlock()
-	currentTask, err := l.loadClaimTask(ctx, taskID)
+	currentTask, err := l.getTaskRecord(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -1006,20 +988,6 @@ func (l *RelayLedger) PrepareClaimMutation(ctx context.Context, request ClaimMut
 		}
 	}
 	return cloneMutationBundle(result.Bundle), nil
-}
-
-func (l *RelayLedger) loadClaimTask(ctx context.Context, taskID string) (*TaskRecord, error) {
-	if l.claimTaskLoader != nil {
-		return l.claimTaskLoader(ctx, taskID)
-	}
-	return l.getTaskRecord(ctx, taskID)
-}
-
-func (l *RelayLedger) loadClaimQueue(ctx context.Context, repository, queue string) (*QueueRecord, error) {
-	if l.claimQueueLoader != nil {
-		return l.claimQueueLoader(ctx, repository, queue)
-	}
-	return l.GetQueue(ctx, repository, queue)
 }
 
 func validateClaimQueueCoupling(bundle *MutationBundle, queue *QueueRecord, taskID string) error {
@@ -1516,8 +1484,8 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	relayLedger := &RelayLedger{
 		Relays: requiredRelays, Signer: opts.Signer, Publisher: eventPublisher, CanonicalAuthor: strings.ToLower(pubkey), SyncNIP34Status: opts.SyncNIP34Status,
 		MaterializerState: materializerState, MaterializerConfig: opts.DualWrite.materializerConfig(), PolicyReferences: opts.DualWrite.PolicyReferences,
-		MigrationAuthorization: opts.DualWrite.MigrationAuthorization, StrictShadowEquivalence: opts.DualWrite.StrictShadowEquivalence,
-		DependencyValidator: dependencyValidator,
+		MigrationAuthorization: opts.DualWrite.MigrationAuthorization,
+		DependencyValidator:    dependencyValidator,
 	}
 	var ledger Ledger = relayLedger
 	if opts.ledger != nil {
@@ -1985,59 +1953,6 @@ func allowedMethod(ev *gonostr.Event) bool {
 		method = req.Method
 	}
 	return supportedMethod(method)
-}
-
-func serveRelayEvent(ctx context.Context, relays []string, signer nip34.Signer, contextSigner casnostr.Signer, handler *Handler, unwrap serveUnwrapper, wrap serveWrapper, publishWrapped serveWrappedPublisher, responsePublisher EventPublisher, reportError serveErrorReporter, verify serveVerifier, event *gonostr.Event) error {
-	if event == nil {
-		return nil
-	}
-	inner := event
-	wrapped := isContextVMGiftWrap(event.Kind)
-	if verify == nil {
-		verify = func(candidate *gonostr.Event) bool { return casnostr.VerifyEvent((*casnostr.Event)(candidate)) }
-	}
-	if !verify(event) {
-		reportError("verify", fmt.Errorf("invalid event id or signature"), event)
-		return nil
-	}
-	if wrapped {
-		unwrapped, err := unwrap(ctx, contextSigner, event)
-		if err != nil {
-			reportError("unwrap", err, event)
-			return nil
-		}
-		inner = unwrapped
-	}
-	if err := validateIntentEvent(inner, handler.Recipient, verify, wrapped); err != nil {
-		reportError("validate_intent", err, inner)
-		return nil
-	}
-	resp, err := handler.HandleIntent(ctx, inner, time.Now().UTC())
-	if err != nil {
-		reportError("handle_intent", err, inner)
-		return nil
-	}
-	if wrapped {
-		outer, err := wrap(ctx, contextSigner, inner.PubKey.Hex(), resp)
-		if err != nil {
-			reportError("wrap_response", err, inner)
-			return fmt.Errorf("wrap ContextVM response: %w", err)
-		}
-		if err := publishWrapped(ctx, relays, outer); err != nil {
-			reportError("publish_wrapped_response", err, outer)
-			return fmt.Errorf("publish wrapped ContextVM response: %w", err)
-		}
-		return nil
-	}
-	if err := publishResultError(responsePublisher.Publish(ctx, relays, signer, []*gonostr.Event{resp})); err != nil {
-		reportError("publish_response", err, resp)
-		return fmt.Errorf("publish ContextVM response: %w", err)
-	}
-	return nil
-}
-
-func validateIntent(ev *gonostr.Event, recipient string, verify serveVerifier) error {
-	return validateIntentEvent(ev, recipient, verify, false)
 }
 
 func validateIntentEvent(ev *gonostr.Event, recipient string, verify serveVerifier, sealed bool) error {

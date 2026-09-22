@@ -303,18 +303,12 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 	if err != nil {
 		return nil, err
 	}
-	get := func(k string) string {
-		if v, ok := p[k]; ok {
-			return strings.TrimSpace(fmt.Sprint(v))
-		}
-		return ""
-	}
 	if err := h.authorize(ctx, ev, method, p, caller, now); err != nil {
 		return nil, err
 	}
 	projectionVisibility := ProjectionVisibility{}
 	if descriptor.Handler == handleTaskQuery || descriptor.Handler == handleProjectQuery {
-		projectionVisibility, err = h.projectionVisibility(ctx, ev, caller, get("repo_addr"), method, p, now)
+		projectionVisibility, err = h.projectionVisibility(ctx, ev, caller, stringParam(p, "repo_addr"), method, p, now)
 		if err != nil {
 			return nil, err
 		}
@@ -338,7 +332,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 	}
 	if descriptor.Resource == ResourceTaskCreate || descriptor.Resource == ResourceTask {
-		if err := h.authorizeRepo(ctx, descriptor.Resource, taskResourceID(p), get("repo_addr")); err != nil {
+		if err := h.authorizeRepo(ctx, descriptor.Resource, taskResourceID(p), stringParam(p, "repo_addr")); err != nil {
 			return nil, err
 		}
 	}
@@ -392,14 +386,14 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if err != nil {
 			return nil, err
 		}
-		id, title := strings.TrimPrefix(get("task_id"), "task:"), get("title")
+		id, title := strings.TrimPrefix(stringParam(p, "task_id"), "task:"), stringParam(p, "title")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
 		}
 		if title == "" {
 			return nil, fmt.Errorf("title is required")
 		}
-		statusValue := strings.ToLower(get("status"))
+		statusValue := strings.ToLower(stringParam(p, "status"))
 		if statusValue == "closed" {
 			return nil, fmt.Errorf("task/create cannot create closed tasks; use task/close after creation")
 		}
@@ -411,38 +405,38 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 				return nil, statusErr
 			}
 		}
-		priorityValue := get("priority")
+		priorityValue := stringParam(p, "priority")
 		priority := parsePriorityParam(priorityValue)
 		if priorityValue != "" && priority == beadspb.Priority_PRIORITY_UNSPECIFIED {
 			return nil, fmt.Errorf("invalid task priority %q", priorityValue)
 		}
 		metadata := &beadspb.Metadata{Custom: map[string]string{}}
-		if repoAddr := get("repo_addr"); repoAddr != "" {
+		if repoAddr := stringParam(p, "repo_addr"); repoAddr != "" {
 			metadata.Custom["nip34.repo_addr"] = repoAddr
 		}
 		issue := &beadspb.Issue{
 			Id:                 id,
 			Title:              title,
-			Description:        get("description"),
+			Description:        stringParam(p, "description"),
 			Status:             status,
 			Priority:           priority,
-			Epic:               get("epic"),
-			Assignee:           get("assignee"),
+			Epic:               stringParam(p, "epic"),
+			Assignee:           stringParam(p, "assignee"),
 			Labels:             cleanStrings(paramList(p, "labels")),
 			DependsOn:          cleanTaskIDs(paramList(p, "depends_on")),
 			Created:            timestamppb.New(now),
 			Updated:            timestamppb.New(now),
 			Metadata:           metadata,
-			IssueType:          get("issue_type"),
-			Owner:              get("owner"),
+			IssueType:          stringParam(p, "issue_type"),
+			Owner:              stringParam(p, "owner"),
 			CreatedBy:          caller,
-			AcceptanceCriteria: get("acceptance_criteria"),
-			Notes:              get("notes"),
-			Project:            get("project"),
-			Queue:              get("queue"),
-			Repository:         get("repo_addr"),
+			AcceptanceCriteria: stringParam(p, "acceptance_criteria"),
+			Notes:              stringParam(p, "notes"),
+			Project:            stringParam(p, "project"),
+			Queue:              stringParam(p, "queue"),
+			Repository:         stringParam(p, "repo_addr"),
 		}
-		if strings.EqualFold(get("review_required"), "true") || len(paramList(p, "review_requirements")) > 0 {
+		if boolParam(p, "review_required") || len(paramList(p, "review_requirements")) > 0 {
 			// A requested review is "requested", and the instant it was requested
 			// is part of it. The V3 review register records both, and under
 			// dual-write the compatibility projection has to carry exactly what
@@ -457,7 +451,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			}
 			issue.ReviewedAt = timestamppb.New(now)
 		}
-		if strings.EqualFold(get("quality_required"), "true") {
+		if boolParam(p, "quality_required") {
 			issue.QualityGate = &beadspb.QualityGate{Required: true, State: "pending"}
 		}
 		if err := applyTaskReferenceParams(issue, p); err != nil {
@@ -476,7 +470,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if richDelta, err = applyTemplateProvenance(richDelta, instantiation); err != nil {
 			return nil, err
 		}
-		richDelta, hierarchyResult, err := prepareHierarchyMutation(ctx, h, p, get("repo_addr"), id, "", ev.ID.Hex(), richDelta)
+		richDelta, hierarchyResult, err := prepareHierarchyMutation(ctx, h, p, stringParam(p, "repo_addr"), id, "", ev.ID.Hex(), richDelta)
 		if err != nil {
 			return nil, err
 		}
@@ -493,7 +487,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		issue = normalizedIssue
 		record, err := h.Ledger.MutateTask(ctx, id, func(current *TaskRecord) (TaskMutationResult, error) {
 			if current != nil {
-				return TaskMutationResult{}, &ConflictError{Resource: "task", Reason: "already_exists", ActualEventID: current.EventID, Assignee: current.Issue.Assignee, Status: statusString(current.Issue)}
+				return TaskMutationResult{}, &ConflictError{Resource: "task", Reason: "already_exists", ActualEventID: current.EventID, Assignee: current.Issue.Assignee, Status: nip34.StatusString(current.Issue.Status)}
 			}
 			return TaskMutationResult{Issue: issue, ProtocolDelta: cloneTaskProtocolDelta(richDelta)}, nil
 		})
@@ -508,13 +502,13 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if err != nil {
 			return nil, err
 		}
-		claimQueue := get("queue")
+		claimQueue := stringParam(p, "queue")
 		if descriptor.Name == "queue/claim-next" {
 			claimQueue = queueName(claimQueue)
 		}
-		return h.claimResult(ctx, plan, get("repo_addr"), claimQueue, now)
+		return h.claimResult(ctx, plan, stringParam(p, "repo_addr"), claimQueue, now)
 	case handleTaskAssign:
-		id, assignee := strings.TrimPrefix(get("task_id"), "task:"), get("assignee")
+		id, assignee := strings.TrimPrefix(stringParam(p, "task_id"), "task:"), stringParam(p, "assignee")
 		if assignee == "" {
 			return nil, fmt.Errorf("assignee is required")
 		}
@@ -547,8 +541,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
 	case handleTaskUpdate:
-		id := strings.TrimPrefix(get("task_id"), "task:")
-		statusParam := strings.ReplaceAll(strings.ToLower(get("status")), "-", "_")
+		id := strings.TrimPrefix(stringParam(p, "task_id"), "task:")
+		statusParam := strings.ReplaceAll(strings.ToLower(stringParam(p, "status")), "-", "_")
 		if _, hasAssignee := p["assignee"]; hasAssignee && statusParam == "in_progress" {
 			return nil, fmt.Errorf("task/update cannot establish a confirmed claim; use task/claim")
 		}
@@ -558,7 +552,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 		var updateStatus beadspb.Status
 		if _, ok := p["status"]; ok {
-			statusValue := strings.ToLower(get("status"))
+			statusValue := strings.ToLower(stringParam(p, "status"))
 			if statusValue == "closed" {
 				return nil, fmt.Errorf("task/update cannot close tasks; use task/close so review and quality policy is enforced")
 			}
@@ -581,7 +575,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		if preflightCurrent == nil {
 			return nil, fmt.Errorf("task %s not found", id)
 		}
-		richDelta, hierarchyResult, err := prepareHierarchyMutation(ctx, h, p, get("repo_addr"), id, preflightCurrent.Epic, ev.ID.Hex(), richDelta)
+		richDelta, hierarchyResult, err := prepareHierarchyMutation(ctx, h, p, stringParam(p, "repo_addr"), id, preflightCurrent.Epic, ev.ID.Hex(), richDelta)
 		if err != nil {
 			return nil, err
 		}
@@ -589,7 +583,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		_, epicSpecified := p["epic"]
 		var updatePriority beadspb.Priority
 		if _, ok := p["priority"]; ok {
-			priorityValue := get("priority")
+			priorityValue := stringParam(p, "priority")
 			updatePriority = parsePriorityParam(priorityValue)
 			if priorityValue == "" || updatePriority == beadspb.Priority_PRIORITY_UNSPECIFIED {
 				return nil, fmt.Errorf("invalid task priority %q", priorityValue)
@@ -613,13 +607,13 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 				}
 			}
 			if _, ok := p["assignee"]; ok {
-				issue.Assignee = get("assignee")
+				issue.Assignee = stringParam(p, "assignee")
 			}
 			if _, ok := p["title"]; ok {
-				issue.Title = get("title")
+				issue.Title = stringParam(p, "title")
 			}
 			if _, ok := p["description"]; ok {
-				issue.Description = get("description")
+				issue.Description = stringParam(p, "description")
 			}
 			if _, ok := p["priority"]; ok {
 				issue.Priority = updatePriority
@@ -630,10 +624,10 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 			// and dropped (nostrig-j1c). An explicitly empty value clears the
 			// field, exactly as it does for description and notes.
 			if _, ok := p["issue_type"]; ok {
-				issue.IssueType = get("issue_type")
+				issue.IssueType = stringParam(p, "issue_type")
 			}
 			if _, ok := p["acceptance_criteria"]; ok {
-				issue.AcceptanceCriteria = get("acceptance_criteria")
+				issue.AcceptanceCriteria = stringParam(p, "acceptance_criteria")
 			}
 			applyHierarchyResult(issue, hierarchyResult, parentSpecified || epicSpecified)
 			if _, ok := p["set_labels"]; ok {
@@ -645,33 +639,33 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 				return TaskMutationResult{}, err
 			}
 			if _, ok := p["status_reason"]; ok {
-				issue.StatusReason = get("status_reason")
+				issue.StatusReason = stringParam(p, "status_reason")
 			}
 			if _, ok := p["blocker_description"]; ok {
 				if issue.Status != beadspb.Status_STATUS_BLOCKED {
 					return TaskMutationResult{}, fmt.Errorf("blocker_description requires blocked status")
 				}
-				issue.BlockerDescription = get("blocker_description")
+				issue.BlockerDescription = stringParam(p, "blocker_description")
 			}
 			if _, ok := p["notes"]; ok {
-				issue.Notes = get("notes")
+				issue.Notes = stringParam(p, "notes")
 			}
 			evidence := artifactReferences(paramList(p, "evidence_ids"), "evidence")
 			issue.Evidence = appendUniqueArtifacts(issue.Evidence, evidence...)
-			if summary := get("checkpoint_summary"); summary != "" {
-				checkpointID := get("checkpoint_id")
+			if summary := stringParam(p, "checkpoint_summary"); summary != "" {
+				checkpointID := stringParam(p, "checkpoint_id")
 				if checkpointID == "" {
 					checkpointID = "checkpoint:" + ev.ID.Hex()
 				}
 				checkpointEvidence := artifactReferences(paramList(p, "checkpoint_evidence_ids"), "evidence")
 				issue.Checkpoints = append(issue.Checkpoints, &beadspb.Checkpoint{
-					Id: checkpointID, Actor: caller, Status: get("checkpoint_status"), Summary: summary,
+					Id: checkpointID, Actor: caller, Status: stringParam(p, "checkpoint_status"), Summary: summary,
 					CreatedAt: timestamppb.New(now), Evidence: checkpointEvidence,
 				})
 			}
-			if strings.EqualFold(get("request_validation"), "true") {
+			if boolParam(p, "request_validation") {
 				requested := &beadspb.Review{
-					Required: true, State: "requested", Reviewer: get("reviewer"),
+					Required: true, State: "requested", Reviewer: stringParam(p, "reviewer"),
 					Requirements: cleanStrings(paramList(p, "review_requirements")),
 				}
 				// The V3 review register is stamped with the instant it last
@@ -710,7 +704,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
 	case handleTaskClose:
-		id := strings.TrimPrefix(get("task_id"), "task:")
+		id := strings.TrimPrefix(stringParam(p, "task_id"), "task:")
 		base, err := requireBaseParam(p)
 		if err != nil {
 			return nil, err
@@ -736,13 +730,13 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 				issue.ReviewedAt = timestamppb.New(now)
 			}
 			if _, ok := p["close_reason"]; ok {
-				issue.CloseReason = get("close_reason")
+				issue.CloseReason = stringParam(p, "close_reason")
 			}
 			issue.Evidence = appendUniqueArtifacts(issue.Evidence, artifactReferences(paramList(p, "acceptance_evidence_ids"), "acceptance")...)
 			var delta *TaskProtocolDelta
-			if state := strings.TrimSpace(get("workflow_state_id")); state != "" {
+			if state := strings.TrimSpace(stringParam(p, "workflow_state_id")); state != "" {
 				delta = &TaskProtocolDelta{Lifecycle: &TaskLifecycleMutation{
-					Action: materializer.LifecycleActionTransition, WorkflowStateID: state, Reason: strings.TrimSpace(get("close_reason")),
+					Action: materializer.LifecycleActionTransition, WorkflowStateID: state, Reason: strings.TrimSpace(stringParam(p, "close_reason")),
 				}}
 			}
 			return TaskMutationResult{Issue: issue, ProtocolDelta: delta}, nil
@@ -754,7 +748,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		h.annotateQuality(ctx, r, []string{record.Issue.Id})
 		return r, nil
 	case handleCycleMembership:
-		id := strings.TrimPrefix(get("task_id"), "task:")
+		id := strings.TrimPrefix(stringParam(p, "task_id"), "task:")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
 		}
@@ -767,9 +761,9 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 		add := descriptor.Name == "cycle/add-task"
 		request := CycleMembershipRequest{
-			Repository: get("repo_addr"), Cycle: strings.TrimSpace(get("cycle")), TaskID: id,
-			ExpectedCycleEventID: strings.TrimSpace(get("expected_cycle_event_id")),
-			ExpectedCurrentCycle: strings.TrimSpace(get("expected_current_cycle")),
+			Repository: stringParam(p, "repo_addr"), Cycle: strings.TrimSpace(stringParam(p, "cycle")), TaskID: id,
+			ExpectedCycleEventID: strings.TrimSpace(stringParam(p, "expected_cycle_event_id")),
+			ExpectedCurrentCycle: strings.TrimSpace(stringParam(p, "expected_current_cycle")),
 		}
 		plan, err := h.CycleMembership.PrepareAddTask(ctx, request)
 		if !add {
@@ -795,7 +789,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 		return cycleMembershipResult(request, record.EventID, plan, add), nil
 	case handleProjectMembership:
-		id := strings.TrimPrefix(get("task_id"), "task:")
+		id := strings.TrimPrefix(stringParam(p, "task_id"), "task:")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
 		}
@@ -808,8 +802,8 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 		add := descriptor.Name == "project/add-task"
 		request := ProjectMembershipRequest{
-			Repository: get("repo_addr"), Project: strings.TrimSpace(get("project")), TaskID: id,
-			ExpectedProjectEventID: strings.TrimSpace(get("expected_project_event_id")),
+			Repository: stringParam(p, "repo_addr"), Project: strings.TrimSpace(stringParam(p, "project")), TaskID: id,
+			ExpectedProjectEventID: strings.TrimSpace(stringParam(p, "expected_project_event_id")),
 		}
 		delta, err := h.ProjectMembership.PrepareAddTask(ctx, request)
 		if !add {
@@ -842,7 +836,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 		return projectMembershipResult(request, record.EventID, add, unchanged), nil
 	case handleTaskRichMutation:
-		id := strings.TrimPrefix(get("task_id"), "task:")
+		id := strings.TrimPrefix(stringParam(p, "task_id"), "task:")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
 		}
@@ -903,11 +897,11 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		return r, nil
 	case handleTaskQualityStatus:
 		ids := paramList(p, "task_ids")
-		if id := get("task_id"); id != "" {
+		if id := stringParam(p, "task_id"); id != "" {
 			ids = append(ids, id)
 		}
-		if q := get("queue"); q != "" && len(ids) == 0 {
-			queueRecord, err := h.Ledger.GetQueue(ctx, get("repo_addr"), queueName(q))
+		if q := stringParam(p, "queue"); q != "" && len(ids) == 0 {
+			queueRecord, err := h.Ledger.GetQueue(ctx, stringParam(p, "repo_addr"), queueName(q))
 			if err != nil {
 				return nil, err
 			}
@@ -929,7 +923,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		}
 		return map[string]any{"quality": quality}, nil
 	case handleQueueEnqueue:
-		repo, q, id := get("repo_addr"), queueName(get("queue")), get("task_id")
+		repo, q, id := stringParam(p, "repo_addr"), queueName(stringParam(p, "queue")), stringParam(p, "task_id")
 		if id == "" {
 			return nil, fmt.Errorf("task_id is required")
 		}
@@ -957,7 +951,7 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		r["repo_addr"] = repo
 		return r, nil
 	case handleQueueList:
-		repo, q := get("repo_addr"), queueName(get("queue"))
+		repo, q := stringParam(p, "repo_addr"), queueName(stringParam(p, "queue"))
 		record, err := h.Ledger.GetQueue(ctx, repo, q)
 		if err != nil {
 			return nil, err
