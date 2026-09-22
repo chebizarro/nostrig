@@ -296,7 +296,7 @@ func latestTaskEventIDs(events []*gonostr.Event) map[string]string {
 		previous, exists := latest[issue.Id]
 		if !exists || version > previous.version ||
 			(version == previous.version && (event.CreatedAt > previous.event.CreatedAt ||
-				(event.CreatedAt == previous.event.CreatedAt && event.ID.Hex() > previous.event.ID.Hex()))) {
+				(event.CreatedAt == previous.event.CreatedAt && event.ID.Hex() < previous.event.ID.Hex()))) {
 			latest[issue.Id] = candidate{event: event, version: version}
 		}
 	}
