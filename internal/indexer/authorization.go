@@ -12,6 +12,21 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
+// resolveAuthorizer folds the optional-authorizer contract into one place. Every
+// entity family is authorized by an optional extension interface A that the
+// configured authorizer may or may not satisfy; a missing extension fails closed
+// to an unresolved (retryable) decision, exactly as a nil authorizer does. This
+// helper is the single implementation of that convention. It replaced 32
+// hand-written type assertions that each reproduced the fail-closed branch by
+// hand -- a pattern that had already diverged once into a fail-open (intake.go).
+func resolveAuthorizer[A any](i *Indexer, noun string) (A, AuthorizationResult, bool) {
+	authorizer, ok := i.authorizer.(A)
+	if !ok {
+		return authorizer, FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("%s authorization resolver is unavailable", noun)), false
+	}
+	return authorizer, AuthorizationResult{}, true
+}
+
 func (i *Indexer) decideOperation(ctx context.Context, event AuthorizedEvent, operation protocol.Operation) AuthorizationResult {
 	if i.authorizer == nil {
 		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("authorization resolver is unavailable"))
@@ -21,281 +36,251 @@ func (i *Indexer) decideOperation(ctx context.Context, event AuthorizedEvent, op
 }
 
 func (i *Indexer) decideMemoryOperation(ctx context.Context, event AuthorizedEvent, payload protocol.MemoryAppendPayload) AuthorizationResult {
-	authorizer, ok := i.authorizer.(MemoryAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[MemoryAuthorizer](i, "memory")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("memory authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideMemoryOperation(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideMemoryOperation(ctx, event, payload))
 }
 
 func (i *Indexer) decideMemorySnapshot(ctx context.Context, event AuthorizedEvent, snapshot protocol.MemorySnapshotV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(MemoryAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[MemoryAuthorizer](i, "memory")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("memory authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideMemorySnapshot(ctx, event, snapshot)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideMemorySnapshot(ctx, event, snapshot))
 }
 
 func (i *Indexer) decideFormula(ctx context.Context, event AuthorizedEvent, formula protocol.FormulaV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(CollaborationEntityAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[CollaborationEntityAuthorizer](i, "formula")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("formula authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideFormula(ctx, event, formula)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideFormula(ctx, event, formula))
 }
 
 func (i *Indexer) decideMoleculeRun(ctx context.Context, event AuthorizedEvent, run protocol.MoleculeRunV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(CollaborationEntityAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[CollaborationEntityAuthorizer](i, "molecule")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("molecule authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideMoleculeRun(ctx, event, run)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideMoleculeRun(ctx, event, run))
 }
 
 func (i *Indexer) decideOrganization(ctx context.Context, event AuthorizedEvent, payload protocol.OrganizationTeamV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(OrganizationTeamAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[OrganizationTeamAuthorizer](i, "organization")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("organization authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideOrganization(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideOrganization(ctx, event, payload))
 }
 
 func (i *Indexer) decideTeam(ctx context.Context, event AuthorizedEvent, payload protocol.OrganizationTeamV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(OrganizationTeamAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[OrganizationTeamAuthorizer](i, "team")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("team authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideTeam(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideTeam(ctx, event, payload))
 }
 
 func (i *Indexer) decideRoleGrant(ctx context.Context, event AuthorizedEvent, payload protocol.RoleGrantSnapshotV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(RoleGrantAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[RoleGrantAuthorizer](i, "role grant")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("role grant authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideRoleGrant(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideRoleGrant(ctx, event, payload))
 }
 
 func (i *Indexer) decideWorkflowConfiguration(ctx context.Context, event AuthorizedEvent, payload protocol.WorkflowConfigurationV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(WorkflowConfigurationAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[WorkflowConfigurationAuthorizer](i, "workflow configuration")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("workflow configuration authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideWorkflowConfiguration(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideWorkflowConfiguration(ctx, event, payload))
 }
 
 func (i *Indexer) decideTemplate(ctx context.Context, event AuthorizedEvent, payload protocol.TemplateV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(TemplateAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[TemplateAuthorizer](i, "template")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("template authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideTemplate(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideTemplate(ctx, event, payload))
 }
 
 func (i *Indexer) decideProject(ctx context.Context, event AuthorizedEvent, payload protocol.ProjectV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(ProjectAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[ProjectAuthorizer](i, "project")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("project authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideProject(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideProject(ctx, event, payload))
 }
 
 func (i *Indexer) decideConversationOrigins(ctx context.Context, event AuthorizedEvent, payload protocol.ConversationOriginsV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(ConversationAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[ConversationAuthorizer](i, "conversation")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("conversation authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideConversationOrigins(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideConversationOrigins(ctx, event, payload))
 }
 
 func (i *Indexer) decideConversationMutation(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.ConversationMutationV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(ConversationAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[ConversationAuthorizer](i, "conversation")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("conversation authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideConversationMutation(ctx, event, operation, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideConversationMutation(ctx, event, operation, payload))
 }
 
 func (i *Indexer) decideSLAPolicy(ctx context.Context, event AuthorizedEvent, payload protocol.SLAPolicyV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(SLAPolicyAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[SLAPolicyAuthorizer](i, "sla policy")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("sla policy authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideSLAPolicy(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideSLAPolicy(ctx, event, payload))
 }
 
 func (i *Indexer) decideAbuseBudget(ctx context.Context, event AuthorizedEvent, payload protocol.AbuseBudgetV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(AbuseBudgetAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[AbuseBudgetAuthorizer](i, "abuse budget")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("abuse budget authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideAbuseBudget(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideAbuseBudget(ctx, event, payload))
 }
 
 func (i *Indexer) decideRetentionPolicy(ctx context.Context, event AuthorizedEvent, payload protocol.RetentionPolicyV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(RetentionPolicyAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[RetentionPolicyAuthorizer](i, "retention policy")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("retention policy authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideRetentionPolicy(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideRetentionPolicy(ctx, event, payload))
 }
 
 func (i *Indexer) decidePolicy(ctx context.Context, event AuthorizedEvent, payload protocol.RepositoryPolicy) AuthorizationResult {
-	authorizer, ok := i.authorizer.(PolicyAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[PolicyAuthorizer](i, "policy")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("policy authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecidePolicy(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecidePolicy(ctx, event, payload))
 }
 
 func (i *Indexer) decideCompactionRecord(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.CompactionRecordV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(CompactionRecordAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[CompactionRecordAuthorizer](i, "compaction record")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("compaction record authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideCompactionRecord(ctx, event, operation, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideCompactionRecord(ctx, event, operation, payload))
 }
 
 func (i *Indexer) decideIdentityAuthority(ctx context.Context, event AuthorizedEvent, payload protocol.IdentityAuthorityV1) AuthorizationResult {
-	a, ok := i.authorizer.(IdentityAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[IdentityAuthorizer](i, "identity")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("identity authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := a.DecideIdentityAuthority(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideIdentityAuthority(ctx, event, payload))
 }
+
 func (i *Indexer) decideIdentityBinding(ctx context.Context, event AuthorizedEvent, payload protocol.IdentityBindingV1) AuthorizationResult {
-	a, ok := i.authorizer.(IdentityAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[IdentityAuthorizer](i, "identity")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("identity authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := a.DecideIdentityBinding(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideIdentityBinding(ctx, event, payload))
 }
 
 func (i *Indexer) decideRoutingRules(ctx context.Context, event AuthorizedEvent, payload protocol.RoutingRulesV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(RoutingRulesAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[RoutingRulesAuthorizer](i, "routing rules")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("routing rules authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideRoutingRules(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideRoutingRules(ctx, event, payload))
 }
 
 func (i *Indexer) decideCustomer(ctx context.Context, event AuthorizedEvent, payload protocol.CustomerV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(CustomerAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[CustomerAuthorizer](i, "customer")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("customer authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideCustomer(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideCustomer(ctx, event, payload))
 }
 
 func (i *Indexer) decideCycle(ctx context.Context, event AuthorizedEvent, payload protocol.CycleV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(CycleAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[CycleAuthorizer](i, "cycle")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("cycle authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideCycle(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideCycle(ctx, event, payload))
 }
 
 func (i *Indexer) decideSavedView(ctx context.Context, event AuthorizedEvent, payload protocol.SavedViewV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(SavedViewAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[SavedViewAuthorizer](i, "saved view")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("saved view authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideSavedView(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideSavedView(ctx, event, payload))
 }
 
 func (i *Indexer) decideDashboard(ctx context.Context, event AuthorizedEvent, payload protocol.DashboardV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(DashboardAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[DashboardAuthorizer](i, "dashboard")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("dashboard authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideDashboard(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideDashboard(ctx, event, payload))
 }
 
 func (i *Indexer) decideAppRegistration(ctx context.Context, event AuthorizedEvent, payload protocol.AppRegistrationV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(AppRegistrationAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[AppRegistrationAuthorizer](i, "app registration")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("app registration authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideAppRegistration(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideAppRegistration(ctx, event, payload))
 }
 
 func (i *Indexer) decideViewUserIntent(ctx context.Context, event AuthorizedEvent, payload protocol.ViewUserIntentV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(ViewUserIntentAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[ViewUserIntentAuthorizer](i, "view intent")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("view intent authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideViewUserIntent(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideViewUserIntent(ctx, event, payload))
 }
 
 func (i *Indexer) decideNotificationPreferences(ctx context.Context, event AuthorizedEvent, payload protocol.NotificationPreferencesV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(NotificationPreferencesAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[NotificationPreferencesAuthorizer](i, "notification preferences")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("notification preferences authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideNotificationPreferences(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideNotificationPreferences(ctx, event, payload))
 }
 
 func (i *Indexer) decideInboxState(ctx context.Context, event AuthorizedEvent, payload protocol.InboxStateV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(InboxStateAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[InboxStateAuthorizer](i, "inbox state")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("inbox state authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideInboxState(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideInboxState(ctx, event, payload))
 }
 
 func (i *Indexer) decideNotificationDelivery(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.NotificationDeliveryV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(NotificationDeliveryAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[NotificationDeliveryAuthorizer](i, "notification delivery")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("notification delivery authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideNotificationDelivery(ctx, event, operation, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideNotificationDelivery(ctx, event, operation, payload))
 }
 
 func (i *Indexer) decideProjectHealth(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.ProjectHealthAppendV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(ProjectHealthAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[ProjectHealthAuthorizer](i, "project health")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("project health authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideProjectHealth(ctx, event, operation, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideProjectHealth(ctx, event, operation, payload))
 }
 
 func (i *Indexer) decideSecurityOperation(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.SecurityOperationPayload) AuthorizationResult {
-	authorizer, ok := i.authorizer.(SecurityOperationAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[SecurityOperationAuthorizer](i, "security")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{}, fmt.Errorf("security authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideSecurityOperation(ctx, event, operation, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideSecurityOperation(ctx, event, operation, payload))
 }
 
 func (i *Indexer) decideCheckpoint(ctx context.Context, event AuthorizedEvent, checkpoint protocol.TaskCheckpointV3) AuthorizationResult {
@@ -314,33 +299,27 @@ func authorizationEvent(record indexstore.ValidEventRecord, source SourceEnvelop
 }
 
 func (i *Indexer) decideIntakeRequest(ctx context.Context, event AuthorizedEvent, payload protocol.IntakeRequestV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(IntakeAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[IntakeAuthorizer](i, "intake")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{},
-			fmt.Errorf("intake authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideIntakeRequest(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideIntakeRequest(ctx, event, payload))
 }
 
 func (i *Indexer) decideIntakeConfiguration(ctx context.Context, event AuthorizedEvent, payload protocol.IntakeConfigurationV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(IntakeAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[IntakeAuthorizer](i, "intake")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{},
-			fmt.Errorf("intake authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideIntakeConfiguration(ctx, event, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideIntakeConfiguration(ctx, event, payload))
 }
 
 func (i *Indexer) decideTriageDecision(ctx context.Context, event AuthorizedEvent, operation protocol.Operation, payload protocol.IntakeDecisionV1) AuthorizationResult {
-	authorizer, ok := i.authorizer.(IntakeAuthorizer)
+	authorizer, unavailable, ok := resolveAuthorizer[IntakeAuthorizer](i, "intake")
 	if !ok {
-		return FailClosedAuthorization(AuthorizationResult{},
-			fmt.Errorf("intake authorization resolver is unavailable"))
+		return unavailable
 	}
-	result, err := authorizer.DecideTriageDecision(ctx, event, operation, payload)
-	return FailClosedAuthorization(result, err)
+	return FailClosedAuthorization(authorizer.DecideTriageDecision(ctx, event, operation, payload))
 }
 
 func authorizationEvidence(record indexstore.ValidEventRecord, attempt uint64, result AuthorizationResult) (indexstore.AuthorizationEvidence, error) {

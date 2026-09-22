@@ -40,6 +40,16 @@ type Authorizer interface {
 	DecideCheckpoint(context.Context, AuthorizedEvent, protocol.TaskCheckpointV3) (AuthorizationResult, error)
 }
 
+// The interfaces below are optional fail-closed extensions to Authorizer, one
+// per entity family. An authorizer that does not satisfy an extension leaves
+// that family's entities unresolved (retryable), never admitted; resolveAuthorizer
+// in authorization.go is the single place that convention is enforced. They are
+// kept as separate interfaces rather than merged into one wide interface because
+// they have many partial implementors outside this package -- the coordination
+// policy authorizer implements all of them, while test and replay authorizers
+// each implement only the families they exercise -- and internal/coordination
+// binds and consumes several of them by name.
+
 // MemoryAuthorizer is an optional fail-closed extension for the first non-task domain.
 type MemoryAuthorizer interface {
 	DecideMemoryOperation(context.Context, AuthorizedEvent, protocol.MemoryAppendPayload) (AuthorizationResult, error)
@@ -54,8 +64,7 @@ type CollaborationEntityAuthorizer interface {
 }
 
 // OrganizationTeamAuthorizer is the fail-closed extension for owner-signed
-// organization and team entities. It is a separate optional interface so every
-// landed Authorizer implementation keeps compiling and keeps failing closed.
+// organization and team entities.
 type OrganizationTeamAuthorizer interface {
 	DecideOrganization(context.Context, AuthorizedEvent, protocol.OrganizationTeamV1) (AuthorizationResult, error)
 	DecideTeam(context.Context, AuthorizedEvent, protocol.OrganizationTeamV1) (AuthorizationResult, error)
@@ -68,19 +77,13 @@ type RoleGrantAuthorizer interface {
 }
 
 // WorkflowConfigurationAuthorizer is the fail-closed extension for
-// caller-signed workflow-configuration entities. Like every other typed entity
-// authorizer it is optional and separate, so an Indexer configured with an
-// authorizer that predates workflow configuration keeps compiling and leaves
-// those entities unresolved instead of admitting them.
+// caller-signed workflow-configuration entities.
 type WorkflowConfigurationAuthorizer interface {
 	DecideWorkflowConfiguration(context.Context, AuthorizedEvent, protocol.WorkflowConfigurationV1) (AuthorizationResult, error)
 }
 
 // TemplateAuthorizer is the fail-closed extension for caller-signed template
-// entities. Like every other typed entity authorizer it is optional and
-// separate, so an Indexer configured with an authorizer that predates templates
-// keeps compiling and leaves template entities unresolved instead of admitting
-// them.
+// entities.
 type TemplateAuthorizer interface {
 	DecideTemplate(context.Context, AuthorizedEvent, protocol.TemplateV1) (AuthorizationResult, error)
 }
@@ -128,10 +131,7 @@ type IntakePolicyResolver interface {
 }
 
 // ProjectAuthorizer is the fail-closed extension for caller-signed
-// project-family entities. Like every other typed entity authorizer it is
-// optional and separate, so an Indexer configured with an authorizer that
-// predates projects keeps compiling and leaves project entities unresolved
-// instead of admitting them.
+// project-family entities.
 type ProjectAuthorizer interface {
 	DecideProject(context.Context, AuthorizedEvent, protocol.ProjectV1) (AuthorizationResult, error)
 }
@@ -214,37 +214,25 @@ type RoutingRulesAuthorizer interface {
 	DecideRoutingRules(context.Context, AuthorizedEvent, protocol.RoutingRulesV1) (AuthorizationResult, error)
 }
 
-// CycleAuthorizer is the fail-closed extension for caller-signed cycle
-// entities. Like every other typed entity authorizer it is optional and
-// separate, so an Indexer configured with an authorizer that predates cycles
-// keeps compiling and leaves cycle entities unresolved instead of admitting
-// them.
+// CycleAuthorizer is the fail-closed extension for caller-signed cycle entities.
 type CycleAuthorizer interface {
 	DecideCycle(context.Context, AuthorizedEvent, protocol.CycleV1) (AuthorizationResult, error)
 }
 
 // SavedViewAuthorizer is the fail-closed extension for caller-signed saved-view
-// entities. Like every other typed entity authorizer it is optional and
-// separate, so an Indexer configured with an authorizer that predates saved
-// views keeps compiling and leaves view entities unresolved instead of
-// admitting them.
+// entities.
 type SavedViewAuthorizer interface {
 	DecideSavedView(context.Context, AuthorizedEvent, protocol.SavedViewV1) (AuthorizationResult, error)
 }
 
 // DashboardAuthorizer is the fail-closed extension for caller-signed dashboard
-// entities. Optional and separate like every typed entity authorizer, so an
-// Indexer configured with an authorizer that predates dashboards keeps
-// compiling and leaves dashboard entities unresolved instead of admitting
-// them.
+// entities.
 type DashboardAuthorizer interface {
 	DecideDashboard(context.Context, AuthorizedEvent, protocol.DashboardV1) (AuthorizationResult, error)
 }
 
 // AppRegistrationAuthorizer is the fail-closed extension for owner-signed app
-// registrations. Optional and separate like every typed entity authorizer, so
-// an Indexer configured with an authorizer that predates the app family keeps
-// compiling and leaves app registrations unresolved instead of admitting them.
+// registrations.
 type AppRegistrationAuthorizer interface {
 	DecideAppRegistration(context.Context, AuthorizedEvent, protocol.AppRegistrationV1) (AuthorizationResult, error)
 }
