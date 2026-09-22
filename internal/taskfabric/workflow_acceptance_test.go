@@ -85,18 +85,17 @@ func newWorkflowAcceptanceFixture(t *testing.T, mode protocol.WorkflowMode) *wor
 
 	ledger := &RelayLedger{
 		Signer: signer, CanonicalAuthor: owner, MaterializerState: state,
-		MaterializerConfig:      materializer.Config{ProtocolVersion: "3", MaterializerVersion: "workflow-test"},
-		PolicyReferences:        map[string]PolicyReference{repository: policy},
-		MigrationAuthorization:  allowA1Mutation(),
-		StrictShadowEquivalence: true,
-		Workflow:                &WorkflowEnforcer{Configurations: resolver, Policies: policies},
-		taskStateEvents:         func(context.Context, string) ([]*gonostr.Event, error) { return nil, nil },
+		MaterializerConfig:     materializer.Config{ProtocolVersion: "3", MaterializerVersion: "workflow-test"},
+		PolicyReferences:       map[string]PolicyReference{repository: policy},
+		MigrationAuthorization: allowA1Mutation(),
+		Workflow:               &WorkflowEnforcer{Configurations: resolver, Policies: policies},
+		taskStateEvents:        func(context.Context, string) ([]*gonostr.Event, error) { return nil, nil },
 	}
 	caller := gonostr.Generate().Public()
 	handler := &Handler{
 		Ledger: ledger, Recipient: owner, Audit: discardAudit{},
 		ACL:              map[string]CallerPolicy{caller.Hex(): {Roles: []Role{RoleAdmin}, Repositories: []string{"*"}}},
-		DualWrite:        &DualWriteConfig{Enabled: true, StrictShadowEquivalence: true, PolicyReferences: map[string]PolicyReference{repository: policy}},
+		DualWrite:        &DualWriteConfig{Enabled: true, PolicyReferences: map[string]PolicyReference{repository: policy}},
 		WorkflowResolver: resolver, WorkflowPolicies: policies,
 		WorkflowConfigurations: IndexstoreWorkflowConfigurationStateRepository{Store: store},
 	}

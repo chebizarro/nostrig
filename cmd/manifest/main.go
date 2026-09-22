@@ -768,7 +768,6 @@ func newServeCmd() *cobra.Command {
 	var repositoryPolicyRelays []string
 	var repositoryPolicyCacheDuration time.Duration
 	var v3MigrationCapabilities []string
-	var strictV2Shadow bool
 	var hierarchyIndexPath string
 	var dependencyPolicies []string
 	outboxPath := defaultOutboxPath()
@@ -875,7 +874,6 @@ func newServeCmd() *cobra.Command {
 			DualWrite: taskfabric.DualWriteConfig{
 				Enabled: dualWrite, MaterializerStatePath: statePath, ProtocolVersion: v3ProtocolVersion, MaterializerVersion: v3MaterializerVersion,
 				PolicyReferences: policies, MigrationAuthorization: materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: capabilities},
-				StrictShadowEquivalence: strictV2Shadow,
 			},
 		})
 	}}
@@ -918,7 +916,6 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&repositoryPolicyRelays, "policy-relay", nil, "Relay carrying verified repository policy events (repeatable; defaults to ledger relays)")
 	cmd.Flags().DurationVar(&repositoryPolicyCacheDuration, "policy-cache-duration", 30*time.Second, "Bounded current repository policy cache duration")
 	cmd.Flags().StringSliceVar(&v3MigrationCapabilities, "v3-migration-capability", nil, "Migration authority capability (repeatable; defaults to the full fixed capability set)")
-	cmd.Flags().BoolVar(&strictV2Shadow, "strict-v2-shadow", envBool("MANIFEST_STRICT_V2_SHADOW", true), "Require canonical legacy-vs-projected V2 equivalence before publication")
 	addSigningFlags(cmd, &signing)
 	return cmd
 }

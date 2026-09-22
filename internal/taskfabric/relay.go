@@ -44,7 +44,6 @@ type RelayLedger struct {
 	MaterializerConfig      materializer.Config
 	PolicyReferences        map[string]PolicyReference
 	MigrationAuthorization  materializer.AuthorizationDecision
-	StrictShadowEquivalence bool
 	DependencyValidator     *dependency.Validator
 	// Workflow enforces the repository's active workflow configuration before
 	// anything is signed. A nil enforcer leaves every mutation exactly as it
@@ -1516,8 +1515,8 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	relayLedger := &RelayLedger{
 		Relays: requiredRelays, Signer: opts.Signer, Publisher: eventPublisher, CanonicalAuthor: strings.ToLower(pubkey), SyncNIP34Status: opts.SyncNIP34Status,
 		MaterializerState: materializerState, MaterializerConfig: opts.DualWrite.materializerConfig(), PolicyReferences: opts.DualWrite.PolicyReferences,
-		MigrationAuthorization: opts.DualWrite.MigrationAuthorization, StrictShadowEquivalence: opts.DualWrite.StrictShadowEquivalence,
-		DependencyValidator: dependencyValidator,
+		MigrationAuthorization: opts.DualWrite.MigrationAuthorization,
+		DependencyValidator:    dependencyValidator,
 	}
 	var ledger Ledger = relayLedger
 	if opts.ledger != nil {
