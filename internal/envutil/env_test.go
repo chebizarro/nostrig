@@ -94,6 +94,15 @@ func TestProductionEnvReadsUseCanonicalName(t *testing.T) {
 // cliapp.IsProductionEnv -- route production checks through it rather than
 // re-deriving the comparison, which is how the spellings drift.
 //
+// The comparison surface it recognises is deliberately wide (nostrig-ijoz): ==
+// / != and switch against a string literal OR a package-level string constant,
+// plus strings.EqualFold/Contains/HasPrefix/HasSuffix. And because a predicate
+// could dodge all of those by reading the value in one function and comparing it
+// in another, a completeness assertion requires any function that reads
+// envutil.Get(ManifestEnvName) to be recognised as a predicate here or to be the
+// canonical predicate itself -- otherwise the comparison, and its spellings,
+// hide behind a helper this walk cannot follow.
+//
 // We pin the accepted-VALUE set rather than asserting a single canonical
 // predicate because the tree legitimately carries two today
 // (cliapp.IsProductionEnv and taskfabric.serveProductionMode), both outside this
@@ -104,6 +113,7 @@ func TestProductionModePredicatesFailClosed(t *testing.T) {
 	acceptedProductionValues := []string{"prod", "production"}
 	root := filepath.Join("..", "..")
 	predicates := 0
+	constCache := map[string]map[string]string{}
 	for _, dir := range []string{"internal", "cmd"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
 			if err != nil {
@@ -121,13 +131,25 @@ func TestProductionModePredicatesFailClosed(t *testing.T) {
 			if !fileReferencesSelector(file, "ManifestEnvName") {
 				return nil
 			}
+			constStrings := packageStringConsts(filepath.Dir(path), constCache)
 			for _, decl := range file.Decls {
 				fn, ok := decl.(*ast.FuncDecl)
 				if !ok || fn.Body == nil {
 					continue
 				}
-				accepted := manifestEnvComparisonValues(fn)
+				accepted := manifestEnvComparisonValues(fn, constStrings)
 				if len(accepted) == 0 {
+					// The function makes no visible comparison of the env value.
+					// If it nonetheless reads envutil.Get(ManifestEnvName), the
+					// comparison has been hidden behind a helper (indirection);
+					// require it to be the canonical predicate, or the accepted
+					// spellings can drift where this rule cannot see them.
+					if callsGetManifestEnv(fn) && !isCanonicalProductionPredicate(path, fn) {
+						t.Errorf("%s: %s reads envutil.Get(ManifestEnvName) but the rule test cannot see it compare the value to any literal; "+
+							"keep the production comparison in this function (==/!=, switch, or strings.EqualFold/Contains/HasPrefix/HasSuffix) "+
+							"or route the check through cliapp.IsProductionEnv, so MANIFEST_ENV=prod cannot fail open behind a helper",
+							filepath.ToSlash(path), fn.Name.Name)
+					}
 					continue
 				}
 				predicates++
@@ -164,22 +186,25 @@ func fileReferencesSelector(file *ast.File, name string) bool {
 	return found
 }
 
-// manifestEnvComparisonValues returns the set of string literals a function
-// compares the ManifestEnvName environment value against, whether directly
-// (envutil.Get(envutil.ManifestEnvName) == "production") or through a local
-// variable the value was assigned into (env := ...ManifestEnvName...; env ==
-// "prod"). It reads the three comparison forms the predicates in this tree use:
-// == / != operators, switch tags, and strings.EqualFold. A function that never
+// manifestEnvComparisonValues returns the set of accepted string values a
+// function compares the ManifestEnvName environment value against, whether
+// directly (envutil.Get(envutil.ManifestEnvName) == "production") or through a
+// local variable the value was assigned into (env := ...ManifestEnvName...; env
+// == "prod"). The compared-to value may be a string literal or a package-level
+// string constant (const prodEnv = "production"; env == prodEnv), resolved via
+// constStrings. It reads the comparison forms the predicates in this tree could
+// use: == / != operators, switch tags, and the strings equality/substring
+// helpers (EqualFold, Contains, HasPrefix, HasSuffix). A function that never
 // compares the value returns an empty set and is not treated as a predicate.
 //
-// It deliberately does not chase the value through user-defined helpers or
-// across packages: the canonical predicate cliapp.IsProductionEnv lives outside
-// this walk on purpose, which is exactly why this rule pins the accepted VALUE
-// set of the in-tree comparisons rather than asserting a single predicate. A new
-// predicate that hid the comparison inside its own helper would still have to
-// spell the literals somewhere those helpers can be read, and the vacuity guard
-// in the caller fails loudly if the value ever stops being compared here at all.
-func manifestEnvComparisonValues(fn *ast.FuncDecl) map[string]struct{} {
+// It does not chase the value through user-defined helpers or across packages:
+// the canonical predicate cliapp.IsProductionEnv lives outside this walk on
+// purpose, which is why this rule pins the accepted VALUE set of the in-tree
+// comparisons rather than asserting a single predicate. Indirection through a
+// helper that reads envutil.Get(ManifestEnvName) but compares elsewhere is not
+// silently missed: the caller's completeness assertion requires any function
+// reading that value to be recognised here or to be the canonical predicate.
+func manifestEnvComparisonValues(fn *ast.FuncDecl, constStrings map[string]string) map[string]struct{} {
 	derived := manifestEnvDerivedIdents(fn)
 	values := map[string]struct{}{}
 	ast.Inspect(fn.Body, func(node ast.Node) bool {
@@ -188,10 +213,10 @@ func manifestEnvComparisonValues(fn *ast.FuncDecl) map[string]struct{} {
 			if typed.Op != token.EQL && typed.Op != token.NEQ {
 				return true
 			}
-			if literal, ok := stringLiteralValue(typed.Y); ok && exprReadsManifestEnv(typed.X, derived) {
+			if literal, ok := acceptedComparisonValue(typed.Y, constStrings); ok && exprReadsManifestEnv(typed.X, derived) {
 				values[literal] = struct{}{}
 			}
-			if literal, ok := stringLiteralValue(typed.X); ok && exprReadsManifestEnv(typed.Y, derived) {
+			if literal, ok := acceptedComparisonValue(typed.X, constStrings); ok && exprReadsManifestEnv(typed.Y, derived) {
 				values[literal] = struct{}{}
 			}
 		case *ast.SwitchStmt:
@@ -204,18 +229,18 @@ func manifestEnvComparisonValues(fn *ast.FuncDecl) map[string]struct{} {
 					continue
 				}
 				for _, expression := range clause.List {
-					if literal, ok := stringLiteralValue(expression); ok {
+					if literal, ok := acceptedComparisonValue(expression, constStrings); ok {
 						values[literal] = struct{}{}
 					}
 				}
 			}
 		case *ast.CallExpr:
-			// strings.EqualFold(env, "Production") is a case-insensitive equality
-			// test -- the direct analog of ==, and a plausible way to re-derive
-			// the predicate while avoiding the == this rule keys on. When one
-			// argument reads the env value, the string-literal arguments beside it
-			// are the accepted values.
-			if !isEqualFoldCall(typed.Fun) {
+			// strings.EqualFold(env, "Production") -- and the substring tests
+			// strings.Contains/HasPrefix/HasSuffix -- are equality-shaped ways to
+			// re-derive the predicate while avoiding the == this rule keys on. When
+			// one argument reads the env value, the string arguments beside it (a
+			// literal or a package-level const) are the accepted values.
+			if !isStringMatchCall(typed.Fun) {
 				return true
 			}
 			readsEnv := false
@@ -228,7 +253,7 @@ func manifestEnvComparisonValues(fn *ast.FuncDecl) map[string]struct{} {
 				return true
 			}
 			for _, argument := range typed.Args {
-				if literal, ok := stringLiteralValue(argument); ok {
+				if literal, ok := acceptedComparisonValue(argument, constStrings); ok {
 					values[literal] = struct{}{}
 				}
 			}
@@ -238,11 +263,131 @@ func manifestEnvComparisonValues(fn *ast.FuncDecl) map[string]struct{} {
 	return values
 }
 
-// isEqualFoldCall reports whether fun names strings.EqualFold (or any EqualFold
-// selector), the case-insensitive string equality this tree would reach for.
-func isEqualFoldCall(fun ast.Expr) bool {
+// isStringMatchCall reports whether fun names one of the strings package helpers
+// a production predicate could use to compare the env value: EqualFold (the
+// case-insensitive == analog) or the substring tests Contains/HasPrefix/
+// HasSuffix. It matches on the selected identifier alone, the same shape the
+// EqualFold special case used, so a `strings.` receiver is not required.
+func isStringMatchCall(fun ast.Expr) bool {
 	selector, ok := fun.(*ast.SelectorExpr)
-	return ok && selector.Sel != nil && selector.Sel.Name == "EqualFold"
+	if !ok || selector.Sel == nil {
+		return false
+	}
+	switch selector.Sel.Name {
+	case "EqualFold", "Contains", "HasPrefix", "HasSuffix":
+		return true
+	default:
+		return false
+	}
+}
+
+// acceptedComparisonValue resolves the string value a predicate compares the env
+// value against. It reads a direct string literal (== "production") and, for the
+// named-constant form (const prodEnv = "production"; env == prodEnv), resolves a
+// bare identifier through constStrings -- the package-level string constants of
+// the package being analysed. Without this, an *ast.Ident RHS yields no value,
+// the accepted set comes back empty, and the predicate goes uncounted -- exactly
+// the blind spot that let a const-comparing third predicate hide from this rule.
+func acceptedComparisonValue(expr ast.Expr, constStrings map[string]string) (string, bool) {
+	if value, ok := stringLiteralValue(expr); ok {
+		return value, true
+	}
+	if ident, ok := expr.(*ast.Ident); ok {
+		if value, ok := constStrings[ident.Name]; ok {
+			return value, true
+		}
+	}
+	return "", false
+}
+
+// packageStringConsts returns the package-level string constants declared in the
+// non-test .go files of dir, keyed by constant name. It resolves the
+// named-constant comparison form for acceptedComparisonValue. internal/envutil
+// is a leaf package, and this walks one package directory with go/parser rather
+// than type-checking the whole internal/+cmd/ tree via packages.Load, which
+// would be far heavier for a unit test and pull in an extra dependency; a
+// package-level const with a string-literal value is resolvable from syntax
+// alone. Results are memoised per directory in cache.
+func packageStringConsts(dir string, cache map[string]map[string]string) map[string]string {
+	if cached, ok := cache[dir]; ok {
+		return cached
+	}
+	consts := map[string]string{}
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				continue
+			}
+			file, parseErr := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, entry.Name()), nil, 0)
+			if parseErr != nil {
+				continue
+			}
+			for _, decl := range file.Decls {
+				gen, ok := decl.(*ast.GenDecl)
+				if !ok || gen.Tok != token.CONST {
+					continue
+				}
+				for _, spec := range gen.Specs {
+					valueSpec, ok := spec.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					for index, name := range valueSpec.Names {
+						if index >= len(valueSpec.Values) {
+							continue
+						}
+						if value, ok := stringLiteralValue(valueSpec.Values[index]); ok {
+							consts[name.Name] = value
+						}
+					}
+				}
+			}
+		}
+	}
+	cache[dir] = consts
+	return consts
+}
+
+// callsGetManifestEnv reports whether the function body calls Get(...) (e.g.
+// envutil.Get) with envutil.ManifestEnvName as an argument. Such a function
+// reads the production env value; the completeness assertion uses this to catch
+// a helper that reads the value but hides the comparison from the analyzer.
+func callsGetManifestEnv(fn *ast.FuncDecl) bool {
+	found := false
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		name := ""
+		switch fun := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			if fun.Sel != nil {
+				name = fun.Sel.Name
+			}
+		case *ast.Ident:
+			name = fun.Name
+		}
+		if name != "Get" {
+			return true
+		}
+		for _, argument := range call.Args {
+			if exprReadsManifestEnv(argument, nil) {
+				found = true
+				return false
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// isCanonicalProductionPredicate reports whether fn is cliapp.IsProductionEnv,
+// the one predicate the completeness assertion exempts: it is the canonical
+// production check every other path is meant to route through.
+func isCanonicalProductionPredicate(path string, fn *ast.FuncDecl) bool {
+	return fn.Name != nil && fn.Name.Name == "IsProductionEnv" &&
+		strings.Contains(filepath.ToSlash(path), "internal/cliapp/")
 }
 
 // manifestEnvDerivedIdents collects, to a fixed point, the local identifiers
