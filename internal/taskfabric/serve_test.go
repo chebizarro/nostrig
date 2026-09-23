@@ -604,6 +604,79 @@ func TestAssignedWorkerClaimsExistingDispatchAttempt(t *testing.T) {
 	}
 }
 
+func TestCoordinatedAssignRecordsSoftGrantAndDispatch(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+	handler := b3ClaimHandler(fixture)
+	repository := fixture.resolver.resolved.Repository
+	caller := fixture.secret.Public().Hex()
+	// The caller must hold assign authority; the b3 fixture is worker-only.
+	handler.ACL[caller] = CallerPolicy{Roles: []Role{RoleWorker, RoleDispatcher}, Repositories: []string{repository}, WorkerID: "worker-a"}
+
+	assign, _ := nip34.BuildContextVMCommand("task/assign", "server", map[string]any{
+		"task_id": "task-1", "assignee": "agent-b", "repo_addr": repository, "base_event_id": fixture.task.EventID,
+		"execution_attempt_id": "attempt-xyz", "agent_session_id": "session-xyz", "branch": "work/task-1",
+	}, fixture.now)
+	assign.ID, assign.PubKey = testID(41), fixture.secret.Public()
+	prepared, err := handler.PrepareIntent(context.Background(), assign, fixture.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The single bundle carries the soft grant AND the dispatch operations.
+	ops := map[protocol.OperationName]*protocol.Operation{}
+	for index := range prepared.Bundle.Operations {
+		op, err := protocol.ValidateOperationEvent(&prepared.Bundle.Operations[index].Event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ops[op.Op] = op
+	}
+	if ops[protocol.OpClaimRequest] == nil || ops[protocol.OpClaimGrant] == nil ||
+		ops[protocol.OpExecutionStart] == nil || ops[protocol.OpSessionStart] == nil {
+		t.Fatalf("coordinated assign bundle is missing operations: %v", opNames(ops))
+	}
+	var grantPayload materializer.ClaimGrantPayload
+	if err := json.Unmarshal(ops[protocol.OpClaimGrant].Value, &grantPayload); err != nil {
+		t.Fatal(err)
+	}
+	if !grantPayload.Soft || grantPayload.Worker != "agent-b" {
+		t.Fatalf("assign grant soft=%v worker=%s", grantPayload.Soft, grantPayload.Worker)
+	}
+	var exec materializer.ExecutionPayload
+	if err := json.Unmarshal(ops[protocol.OpExecutionStart].Value, &exec); err != nil {
+		t.Fatal(err)
+	}
+	if exec.ID != "attempt-xyz" || exec.Agent != "agent-b" || exec.AgentSession != "session-xyz" ||
+		exec.Status != "dispatched" || exec.Branch != "work/task-1" {
+		t.Fatalf("execution start did not preserve the dispatch contract: %#v", exec)
+	}
+
+	// The projected V2 issue holds the soft assignment and the recorded attempt.
+	issue := prepared.Bundle.ResultIssue
+	if issue.Assignee != "agent-b" || len(issue.ExecutionAttempts) != 1 ||
+		issue.ExecutionAttempts[0].Status != "dispatched" || issue.ExecutionAttempts[0].Id != "attempt-xyz" {
+		t.Fatalf("assign result issue = %#v", issue)
+	}
+
+	// The legacy ACK gains the additive claim fields.
+	var legacy map[string]any
+	if err := json.Unmarshal(prepared.LegacyResult, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy["claim_status"] != ClaimStatusConfirmed || legacy["worker"] != "agent-b" || legacy["lease_id"] == "" {
+		t.Fatalf("assign legacy result missing claim fields: %#v", legacy)
+	}
+}
+
+func opNames(ops map[protocol.OperationName]*protocol.Operation) []string {
+	names := make([]string, 0, len(ops))
+	for name := range ops {
+		names = append(names, string(name))
+	}
+	sort.Strings(names)
+	return names
+}
+
 func TestTaskCloseIntentClosesTask(t *testing.T) {
 	ledger := &memoryLedger{tasks: map[string]*beadspb.Issue{"task-1": {Id: "task-1", Title: "close me", Status: beadspb.Status_STATUS_IN_PROGRESS}}, queues: map[string][]string{}}
 	h := testHandler(ledger)

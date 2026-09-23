@@ -313,6 +313,38 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			explicitDependencyDelta = &delta
 		}
 	}
+	if descriptor.Handler == handleTaskAssign && h.Coordinator != nil {
+		// Coordinated task/assign prepares the soft grant and its execution-attempt
+		// operations as one durable bundle. With no coordinator this branch is
+		// skipped and assign falls through to the generic path below, which records
+		// dispatch on the issue via recordDispatch exactly as before.
+		caller := event.PubKey.Hex()
+		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
+			return nil, err
+		}
+		if descriptor.Resource == ResourceTask {
+			if err := h.authorizeRepo(ctx, descriptor.Resource, stringParam(params, "task_id"), stringParam(params, "repo_addr")); err != nil {
+				return nil, err
+			}
+		}
+		plan, err := h.prepareAssignPlan(ctx, event, descriptor, params, caller)
+		if err != nil {
+			return nil, err
+		}
+		result, err := h.claimResult(ctx, plan, stringParam(params, "repo_addr"), "", now.UTC())
+		if err != nil {
+			return nil, err
+		}
+		legacyJSON, err := json.Marshal(result)
+		if err != nil {
+			return nil, fmt.Errorf("encode coordinated assign result: %w", err)
+		}
+		plan.Bundle.LegacyResult = append(json.RawMessage(nil), legacyJSON...)
+		return &PreparedIntent{
+			Command: cloneNostrEvent(*event), Request: request, Mutation: descriptor.Mutation,
+			Bundle: cloneMutationBundle(plan.Bundle), LegacyResult: append(json.RawMessage(nil), legacyJSON...),
+		}, nil
+	}
 	if descriptor.Handler == handleClaim || descriptor.Handler == handleTaskRelease {
 		caller := event.PubKey.Hex()
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {

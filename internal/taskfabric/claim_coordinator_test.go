@@ -600,3 +600,212 @@ func TestSoftGrantExpiryReclaim(t *testing.T) {
 		t.Fatalf("competitor conflict = %#v, err=%v", conflict, err)
 	}
 }
+
+// TestReleaseClearsAssignSetSoftGrant verifies task/release plumbing for a grant
+// established by task/assign: the soft-lease worker releasing it clears both the
+// assignment and the assignee_soft marker end to end through the coordinator.
+func TestReleaseClearsAssignSetSoftGrant(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+	repo := fixture.resolver.resolved.Repository
+	caller := fixture.secret.Public().Hex() // resolves to worker-a via the fixture ACL
+
+	assign, err := fixture.coordinator.PrepareAssign(context.Background(), AssignCommand{
+		Repository: repo, TaskID: "task-1", Assignee: "worker-a",
+		CommandEventID: strings.Repeat("d1", 32), CallerPubKey: caller,
+		Dispatch: &AssignDispatch{AttemptID: "attempt-1", SessionID: "session-1", Branch: "work/1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !assign.Bundle.ResultCheckpoint.Task.AssigneeSoft {
+		t.Fatalf("assign did not set a soft grant: %#v", assign.Bundle.ResultCheckpoint.Task)
+	}
+	fixture.applyBundle(t, assign.Bundle)
+
+	release, err := fixture.coordinator.PrepareRelease(context.Background(), ReleaseCommand{
+		Repository: repo, TaskID: "task-1", LeaseID: assign.LeaseID,
+		CommandEventID: strings.Repeat("d2", 32), CallerPubKey: caller,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if release.ClaimStatus != ClaimStatusReleased || len(release.Bundle.Operations) != 1 {
+		t.Fatalf("release plan = %#v", release)
+	}
+	releaseOp, err := protocol.ValidateOperationEvent(&release.Bundle.Operations[0].Event)
+	if err != nil || releaseOp.Op != protocol.OpClaimRelease {
+		t.Fatalf("release operation = %v, %v", releaseOp, err)
+	}
+	task := release.Bundle.ResultCheckpoint.Task
+	if task.Assignee != "" || task.AssigneeSoft {
+		t.Fatalf("release left a soft assignment: assignee=%q soft=%v", task.Assignee, task.AssigneeSoft)
+	}
+}
+
+// TestAssignDispatchSupersedesPriorAttemptOnReclaim proves the dual-write path:
+// a soft-grant reassignment (after the prior lease expires) records the new
+// execution attempt AND supersedes the prior non-terminal attempt and cancels
+// its session as durable operations -- recordDispatch's contract, in one bundle.
+func TestAssignDispatchSupersedesPriorAttemptOnReclaim(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+	caller := fixture.secret.Public().Hex()
+	repo := fixture.resolver.resolved.Repository
+
+	first, err := fixture.coordinator.PrepareAssign(context.Background(), AssignCommand{
+		Repository: repo, TaskID: "task-1", Assignee: "agent-b",
+		CommandEventID: strings.Repeat("a1", 32), CallerPubKey: caller,
+		Dispatch: &AssignDispatch{AttemptID: "attempt-1", SessionID: "session-1", Branch: "work/1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first assign opens the attempt and its session alongside the soft grant.
+	firstOps := map[protocol.OperationName]bool{}
+	for index := range first.Bundle.Operations {
+		op, err := protocol.ValidateOperationEvent(&first.Bundle.Operations[index].Event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		firstOps[op.Op] = true
+	}
+	if !firstOps[protocol.OpExecutionStart] || !firstOps[protocol.OpSessionStart] {
+		t.Fatalf("first assign did not open attempt/session: %v", firstOps)
+	}
+	if attempts := first.Bundle.ResultIssue.ExecutionAttempts; len(attempts) != 1 || attempts[0].Status != "dispatched" {
+		t.Fatalf("first assign attempts = %#v", attempts)
+	}
+
+	// Advance past the lease so the reassignment is admitted, then reassign.
+	fixture.now = fixture.now.Add(10 * time.Minute)
+	fixture.applyBundle(t, first.Bundle)
+	second, err := fixture.coordinator.PrepareAssign(context.Background(), AssignCommand{
+		Repository: repo, TaskID: "task-1", Assignee: "agent-c",
+		CommandEventID: strings.Repeat("a2", 32), CallerPubKey: caller,
+		Dispatch: &AssignDispatch{AttemptID: "attempt-2", SessionID: "session-2", Branch: "work/2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var supersededEnd, cancelledSession, newStart, newSession bool
+	for index := range second.Bundle.Operations {
+		op, err := protocol.ValidateOperationEvent(&second.Bundle.Operations[index].Event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch op.Op {
+		case protocol.OpExecutionEnd:
+			var payload materializer.ExecutionPayload
+			if err := json.Unmarshal(op.Value, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.ID == "attempt-1" && payload.Status == "superseded" && payload.StatusReason == "superseded by attempt-2" {
+				supersededEnd = true
+			}
+		case protocol.OpSessionEnd:
+			var payload materializer.AgentSessionPayload
+			if err := json.Unmarshal(op.Value, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.ID == "session-1" && payload.Status == "cancelled" {
+				cancelledSession = true
+			}
+		case protocol.OpExecutionStart:
+			var payload materializer.ExecutionPayload
+			if err := json.Unmarshal(op.Value, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.ID == "attempt-2" && payload.Agent == "agent-c" && payload.Status == "dispatched" {
+				newStart = true
+			}
+		case protocol.OpSessionStart:
+			var payload materializer.AgentSessionPayload
+			if err := json.Unmarshal(op.Value, &payload); err != nil {
+				t.Fatal(err)
+			}
+			if payload.ID == "session-2" {
+				newSession = true
+			}
+		}
+	}
+	if !supersededEnd || !cancelledSession || !newStart || !newSession {
+		t.Fatalf("reassign dispatch ops: supersededEnd=%v cancelledSession=%v newStart=%v newSession=%v",
+			supersededEnd, cancelledSession, newStart, newSession)
+	}
+
+	// The projected V2 issue retires the old attempt and records the new one,
+	// in the same order the legacy recordDispatch path emits them (prior attempts
+	// updated in place, the new attempt appended last).
+	projected := second.Bundle.ResultIssue.ExecutionAttempts
+	if len(projected) != 2 || projected[0].Id != "attempt-1" || projected[0].Status != "superseded" ||
+		projected[1].Id != "attempt-2" || projected[1].Status != "dispatched" {
+		t.Fatalf("reassign result attempts = %#v", projected)
+	}
+}
+
+// TestSoftGrantPromotesToHardClaim proves the soft-lease holder's task/claim is
+// promoted to a hard grant in place: planClaimOperations detects the active soft
+// grant and, because the claim-grant register is last-writer-wins and only a
+// release clears assignee_soft, emits release+request+grant so the resulting
+// checkpoint carries a hard (assignee_soft=false) claim for the same worker.
+func TestSoftGrantPromotesToHardClaim(t *testing.T) {
+	fixture := newClaimFixture(t, protocol.CoordinationCoordinated, gonostr.SecretKey{})
+	caller := fixture.secret.Public().Hex()
+	repo := fixture.resolver.resolved.Repository
+
+	// 1) Assign a soft grant to worker-a (the identity the caller resolves to).
+	assign, err := fixture.coordinator.PrepareAssign(context.Background(), AssignCommand{
+		Repository: repo, TaskID: "task-1", Assignee: "worker-a",
+		CommandEventID: strings.Repeat("e1", 32), CallerPubKey: caller,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !assign.Bundle.ResultCheckpoint.Task.AssigneeSoft {
+		t.Fatalf("assign did not record a soft grant: %#v", assign.Bundle.ResultCheckpoint.Task)
+	}
+	fixture.applyBundle(t, assign.Bundle)
+
+	// 2) The soft holder claims the task while the soft grant is still live.
+	promo, err := fixture.coordinator.PrepareClaim(context.Background(), ClaimCommand{
+		Repository: repo, TaskID: "task-1",
+		CommandEventID: strings.Repeat("e2", 32), CallerPubKey: caller,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !promo.Confirmed || promo.ClaimStatus != ClaimStatusConfirmed || promo.Worker != "worker-a" {
+		t.Fatalf("promotion plan = %#v", promo)
+	}
+
+	// 3) The bundle releases the soft grant before re-granting a hard one.
+	ops := promo.Bundle.Operations
+	if len(ops) < 3 {
+		t.Fatalf("expected >=3 operations (release+request+grant), got %d", len(ops))
+	}
+	releaseOp, err := protocol.ValidateOperationEvent(&ops[0].Event)
+	if err != nil || releaseOp.Op != protocol.OpClaimRelease {
+		t.Fatalf("first operation is not a release: %v, %v", releaseOp, err)
+	}
+	requestOp, err := protocol.ValidateOperationEvent(&ops[1].Event)
+	if err != nil || requestOp.Op != protocol.OpClaimRequest {
+		t.Fatalf("second operation is not a request: %v, %v", requestOp, err)
+	}
+	grantOp, err := protocol.ValidateOperationEvent(&ops[2].Event)
+	if err != nil || grantOp.Op != protocol.OpClaimGrant {
+		t.Fatalf("third operation is not a grant: %v, %v", grantOp, err)
+	}
+	var grantPayload materializer.ClaimGrantPayload
+	if err := json.Unmarshal(grantOp.Value, &grantPayload); err != nil {
+		t.Fatal(err)
+	}
+	if grantPayload.Soft || grantPayload.Worker != "worker-a" {
+		t.Fatalf("promotion grant soft=%v worker=%s", grantPayload.Soft, grantPayload.Worker)
+	}
+
+	// 4) The materialized checkpoint holds a hard claim: assignee_soft cleared.
+	task := promo.Bundle.ResultCheckpoint.Task
+	if task.Assignee != "worker-a" || task.AssigneeSoft {
+		t.Fatalf("promoted checkpoint assignee=%q soft=%v", task.Assignee, task.AssigneeSoft)
+	}
+}
