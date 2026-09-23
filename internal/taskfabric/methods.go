@@ -415,7 +415,7 @@ var methodRegistry = []MethodDescriptor{
 	{
 		Name: "task/assign", CLIOperation: "task-assign", Handler: handleTaskAssign, Mutation: MutationTask, OfflineQueue: OfflineQueueNever,
 		Resource: ResourceTask, Revision: RevisionTask,
-		Parameters: ParameterExpectations{Required: []string{"task_id", "assignee", "base_event_id"}, Optional: []string{"repo_addr", "execution_attempt_id", "agent_session_id", "branch"}},
+		Parameters: ParameterExpectations{Required: []string{"task_id", "assignee", "base_event_id"}, Optional: []string{"repo_addr", "lease_seconds", "execution_attempt_id", "agent_session_id", "branch"}},
 		// Assignment is the dispatcher's one task register. The other allowed
 		// parameters identify the task/CAS basis or record the existing dispatch
 		// attempt; adding a new parameter does not silently grant authority to set it.
@@ -1688,7 +1688,7 @@ func ServiceRolesForGrantRoles(roles []protocol.GrantRole) []Role {
 }
 
 func taskAssignAuthorizedFields() []string {
-	return []string{"task_id", "repo_addr", "assignee", "base_event_id", "execution_attempt_id", "agent_session_id", "branch"}
+	return []string{"task_id", "repo_addr", "assignee", "base_event_id", "lease_seconds", "execution_attempt_id", "agent_session_id", "branch"}
 }
 
 func allWriteRoles() []Role {
