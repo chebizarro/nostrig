@@ -1,6 +1,7 @@
 import axe from 'axe-core'
 import { expect, test, type Page } from '@playwright/test'
 import { REALTIME_OWNER, RealtimeRelayControl } from './support/realtime-relay'
+import { A11Y_SWEEP_ROUTES } from '../src/app/a11y-routes'
 
 async function axeClean(page: Page) {
   await page.addScriptTag({ content: axe.source })
@@ -8,11 +9,12 @@ async function axeClean(page: Page) {
   expect(violations).toEqual([])
 }
 
-const routes = ['/tasks','/board','/roadmap','/projects','/projects/example','/cycles','/cycles/example','/dashboards','/dashboards/example','/inbox','/triage','/customers','/customers/acme','/admin','/admin/customer-ops','/settings','/settings/connection','/settings/evidence','/settings/appearance','/settings/storage','/settings/service-worker','/settings/queue','/outbox']
+// The swept routes are the owner-facing manifest, fenced against the router in
+// src/app/a11y-routes.test.ts so a new route cannot land without joining here.
 for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
   test(`every product route is axe-clean at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport)
-    for (const route of routes) {
+    for (const route of A11Y_SWEEP_ROUTES) {
       await page.goto(route); await expect(page.locator('[data-route-heading]')).toBeVisible(); await axeClean(page)
     }
   })

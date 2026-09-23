@@ -41,6 +41,23 @@ const staticRoutes: ReadonlyMap<string, ProductRoute> = new Map([
   ['/settings', { name: 'settings' }],
 ])
 
+/**
+ * The owner-facing product paths the router serves without a path parameter.
+ *
+ * Every route in this application is owner-facing: the whole product renders
+ * inside one ProductShell for the repository operator and their collaborators.
+ * The "guest" surface is these same routes viewed under an authorization-limited
+ * identity, not a separate route set. `/` is omitted because it is an alias that
+ * renders identically to `/tasks`, which the accessibility sweep already covers.
+ *
+ * The accessibility sweep manifest (`a11y-routes.ts`) is fenced against this
+ * list: a new owner-facing route added here that the manifest does not sweep
+ * fails `a11y-routes.test.ts`.
+ */
+export function ownerFacingRoutePaths(): readonly string[] {
+  return [...staticRoutes.keys()].filter((path) => path !== '/')
+}
+
 export function normalizePathname(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith('/')) return pathname.slice(0, -1)
   return pathname
