@@ -216,6 +216,29 @@ required stages all show quorum.
 
 ## Rollout stages
 
+The runtime authority is a serve-time mode (`--mode`, or the deprecated
+`--dual-write` alias, which maps to `dual-write` and prints a removal notice).
+There are four ordered stages -- `legacy`, `shadow`, `dual-write`,
+`v3-authoritative` -- and a deployment moves **one** stage per restart, in either
+direction. That single-step rule is the rollback matrix: the legal transitions
+are exactly `legacy<->shadow<->dual-write<->v3-authoritative`. The three durable
+state files (`outbox.json`, `commands.json`, `materializer-state.json`) are the
+fields persisted through a mode change; they are preserved verbatim across every
+adjacent transition, which is why no adjacent step loses data. `--from-mode`
+records the last-served mode and startup fails closed on a non-adjacent jump
+(for example `legacy` straight to `v3-authoritative`), forcing the operator
+through each observation window in turn.
+
+### 0. Legacy (V2-only)
+
+The default, and the state a deployment starts from before any cutover. No V3
+bundle is prepared or published; every mutation follows the pre-dual-write V2
+path exactly, and the durable outbox/journal/materializer files are not required.
+This is a real stage, not the absence of one: it is the target shadow rolls back
+to.
+
+Rollback: none -- it is the base state.
+
 ### 1. Shadow mode
 
 Keep V2 authoritative and enable strict preparation/equivalence observation in a
@@ -224,8 +247,10 @@ document, `ProjectV3ToV2` output, and parsed signed compatibility event. Promoti
 requires zero mismatches, deterministic re-preparation IDs, current backups, and
 a clean operator status.
 
-Rollback: disable the canary. V2 state and clients are unchanged because no V3
-bundle was published.
+Rollback: disable the canary (return to `legacy`). V2 state and clients are
+unchanged because no V3 bundle was published and no authoritative state was
+mutated -- shadow prepares each bundle and asserts equivalence, then stops before
+publication and materialization.
 
 ### 2. Dual-write
 
@@ -251,6 +276,15 @@ reconciliation stop, unexplained DLQ entry, unreleased completed bundle, or V2
 projection discrepancy. V3 checkpoints/materializer state become the read and
 write authority; kind-30900 remains a compatibility projection published before
 ACK for old clients.
+
+A mutation whose task exists in V2 but has no V3 checkpoint is refused fail-closed
+with a typed `V3AuthorityFallbackError` rather than prepared against its V2 base:
+the mode never reads or rewrites V2 authoritative state on the write path.
+Read-only task queries are, for now, deliberately exempt and still read the V2
+ledger, because no V3-checkpoint-backed query index exists yet. That exemption is
+the read half of the cutover, tracked as nostrig-ygif, and is one reason
+old-client support and the V2 read path stay wired until its retirement criteria
+are met.
 
 Rollback is a controlled cutback to the last verified V3 checkpoint and exact
 replay basis, followed by replay of all accepted operations and regeneration of

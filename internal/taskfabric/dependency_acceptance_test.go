@@ -108,7 +108,7 @@ func TestDualWritePrepareRejectsDependencyCycleBeforeBundleOrPublication(t *test
 	}
 	handler := testHandler(ledger)
 	handler.DualWrite = &DualWriteConfig{
-		Enabled: true,
+		Mode: ModeDualWrite,
 		PolicyReferences: map[string]PolicyReference{
 			repository: {Coordinate: "30078:owner:dependency-policy", EventID: "policy-event"},
 		},

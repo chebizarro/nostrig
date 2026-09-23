@@ -336,7 +336,7 @@ func prepareHierarchyMutation(
 	if !parentSpecified && !allocate && provisional == "" {
 		return delta, HierarchyMutationResult{}, nil
 	}
-	if h.Hierarchy == nil && (parentSpecified || allocate) && h.DualWrite != nil && h.DualWrite.Enabled {
+	if h.Hierarchy == nil && (parentSpecified || allocate) && h.DualWrite.engaged() {
 		return nil, HierarchyMutationResult{}, fmt.Errorf("hierarchy coordinator is required for parent and display-alias mutations")
 	}
 	if h.Hierarchy == nil && allocate {

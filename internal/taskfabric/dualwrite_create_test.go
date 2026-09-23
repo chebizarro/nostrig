@@ -62,7 +62,7 @@ func newDualWriteCreateFixture(t *testing.T) *dualWriteCreateFixture {
 	handler := &Handler{
 		Ledger: ledger, Recipient: owner, Audit: discardAudit{},
 		ACL:       map[string]CallerPolicy{caller.Hex(): {Roles: []Role{RoleAdmin, RoleDispatcher}, Repositories: []string{"*"}}},
-		DualWrite: &DualWriteConfig{Enabled: true, PolicyReferences: map[string]PolicyReference{repository: policy}},
+		DualWrite: &DualWriteConfig{Mode: ModeDualWrite, PolicyReferences: map[string]PolicyReference{repository: policy}},
 	}
 	return &dualWriteCreateFixture{
 		handler: handler, repository: repository, caller: caller, recipient: owner,

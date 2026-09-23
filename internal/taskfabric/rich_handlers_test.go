@@ -109,7 +109,7 @@ func TestRichLifecycleMethodsReachHandlerAsTypedDeltas(t *testing.T) {
 			}
 			handler := testHandler(ledger)
 			if test.method == "task/purge" {
-				handler.DualWrite = &DualWriteConfig{Enabled: true, MigrationAuthorization: materializer.AuthorizationDecision{
+				handler.DualWrite = &DualWriteConfig{Mode: ModeDualWrite, MigrationAuthorization: materializer.AuthorizationDecision{
 					Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation, materializer.CapabilityPurge, materializer.CapabilityCoordination},
 				}}
 			}
@@ -233,7 +233,7 @@ func TestDuplicateTargetPreflightRunsBeforeMutationPreparation(t *testing.T) {
 }
 
 func TestPurgeRequiresAllCapabilities(t *testing.T) {
-	handler := &Handler{DualWrite: &DualWriteConfig{Enabled: true, MigrationAuthorization: materializer.AuthorizationDecision{
+	handler := &Handler{DualWrite: &DualWriteConfig{Mode: ModeDualWrite, MigrationAuthorization: materializer.AuthorizationDecision{
 		Capabilities: []materializer.AuthorityCapability{materializer.CapabilityMutation, materializer.CapabilityPurge},
 	}}}
 	if err := requirePurgeAuthorization(handler); err == nil || !strings.Contains(err.Error(), string(materializer.CapabilityCoordination)) {

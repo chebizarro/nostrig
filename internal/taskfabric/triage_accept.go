@@ -60,7 +60,7 @@ func (h *Handler) prepareTriageAcceptIntent(ctx context.Context, event *gonostr.
 	if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 		return nil, err
 	}
-	if h.DualWrite == nil || !h.DualWrite.Enabled {
+	if !h.DualWrite.engaged() {
 		return nil, fmt.Errorf("triage acceptance requires durable dual-write execution")
 	}
 	repository, _, err := h.resolveAuthorizationRepo(ctx, request.Method, params)

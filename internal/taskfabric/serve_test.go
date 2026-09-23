@@ -244,7 +244,7 @@ func TestTaskUpdateCannotManufactureConfirmedClaimState(t *testing.T) {
 func TestDualWriteCutoverConfigurationFailsClosed(t *testing.T) {
 	repositories := []string{"30617:owner:one", "30617:owner:two"}
 	config := DualWriteConfig{
-		Enabled: true, MaterializerStatePath: "materializer.json", ProtocolVersion: "3", MaterializerVersion: "a4",
+		Mode: ModeDualWrite, MaterializerStatePath: "materializer.json", ProtocolVersion: "3", MaterializerVersion: "a4",
 		PolicyReferences: map[string]PolicyReference{
 			repositories[0]: {Coordinate: "30910:owner:policy", EventID: strings.Repeat("a", 64)},
 		},
@@ -999,7 +999,7 @@ func TestClaimRefusalCarriesTheRecordedCoordinationReason(t *testing.T) {
 
 	// A recorded reason is appended, so the bare sentence is still a prefix.
 	for name, reason := range map[string]string{
-		"dual-write required": "coordinated claiming requires dual-write materializer state; set ServeOptions.DualWrite.Enabled with a materializer-state path",
+		"dual-write required": "coordinated claiming requires a publishing dual-write mode; set --mode=dual-write (or v3-authoritative) with a materializer-state path",
 		"different authority": "policy names 02ab as the single epoch authority",
 		"no policy evidence":  "no owner-signed coordination policy was resolved",
 	} {

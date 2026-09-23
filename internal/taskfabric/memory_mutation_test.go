@@ -147,7 +147,7 @@ func TestPrepareIntentRoutesMemoryRPCWithoutResigningOperation(t *testing.T) {
 	handler := &Handler{
 		Ledger: &memoryLedger{tasks: map[string]*beadspb.Issue{}, queues: map[string][]string{}}, MemoryMutations: preparer,
 		ACL: map[string]CallerPolicy{operation.PubKey.Hex(): {Roles: []Role{RoleWorker}, Repositories: []string{policy.repository}}}, Audit: discardAudit{},
-		DualWrite: &DualWriteConfig{Enabled: true, PolicyReferences: map[string]PolicyReference{policy.repository: {Coordinate: policy.coordinate, EventID: policy.eventID}}},
+		DualWrite: &DualWriteConfig{Mode: ModeDualWrite, PolicyReferences: map[string]PolicyReference{policy.repository: {Coordinate: policy.coordinate, EventID: policy.eventID}}},
 	}
 	prepared, err := handler.PrepareIntent(context.Background(), command, now)
 	if err != nil {

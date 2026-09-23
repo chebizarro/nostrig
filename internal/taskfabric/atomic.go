@@ -22,6 +22,12 @@ const conflictErrorCode = -32009
 // ConflictErrorCode is the stable JSON-RPC code returned for CAS and lease conflicts.
 const ConflictErrorCode = conflictErrorCode
 
+// v3AuthorityFallbackCode is the stable JSON-RPC code returned in
+// v3-authoritative mode when a mutation would fall back to a V2 base because no
+// V3 checkpoint exists. It is distinct from a conflict, a not-found, and the
+// generic internal error so a caller can route on it.
+const v3AuthorityFallbackCode = -32012
+
 // TaskRecord is the current canonical task plus the event that established it.
 type TaskRecord struct {
 	Issue     *beadspb.Issue

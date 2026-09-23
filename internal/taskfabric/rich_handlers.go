@@ -446,7 +446,7 @@ func optionalStrictString(params map[string]any, name string) (string, error) {
 }
 
 func requirePurgeAuthorization(handler *Handler) error {
-	if handler == nil || handler.DualWrite == nil || !handler.DualWrite.Enabled {
+	if handler == nil || !handler.DualWrite.engaged() {
 		return fmt.Errorf("task/purge requires dual-write mutation, purge, and coordination capabilities")
 	}
 	required := map[materializer.AuthorityCapability]bool{
