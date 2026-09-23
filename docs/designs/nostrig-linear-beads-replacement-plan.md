@@ -725,21 +725,28 @@ Webhook subscriptions are stored as integration configuration, not canonical tas
 - Deliveries use HMAC signatures, retry/backoff, DLQ, and replay commands.
 - Consumers must deduplicate by delivery/source ID.
 
-> **Secure notification-webhook slice landed (`nostrig-i0z`).** The notification worker now has an operator-configured webhook adapter that resolves opaque target references only through an exact HTTPS-origin allowlist, rejects non-public or mixed DNS answers, pins the approved address through connection establishment, refuses redirects and proxies, and HMAC-signs the existing redacted adapter body. It reuses the notification adapter outbox's bounded retry/backoff/dead-letter lifecycle. This does not yet provide a production worker host, endpoint administration UI, secret-manager/config-file wiring, replay commands, or the broader integrations platform.
+> **Secure notification-webhook slice landed (`nostrig-i0z`).** The notification worker now has an operator-configured webhook adapter that resolves opaque target references only through an exact HTTPS-origin allowlist, rejects non-public or mixed DNS answers, pins the approved address through connection establishment, refuses redirects and proxies, and HMAC-signs the existing redacted adapter body. It reuses the notification adapter outbox's bounded retry/backoff/dead-letter lifecycle. This does not yet provide a production worker host, endpoint administration UI, or secret-manager/config-file wiring. Outbound **replay** landed separately as a first-class operator command (`manifest notify webhook-replay list|replay`, `nostrig-m58j`): it lists the delivery lane's dead letters and re-attempts them through the ordinary outbound path, re-sending each notification's original idempotency key so a receiver that already accepted a delivery recorded as failed drops the repeat, and never resetting the monotonic attempt counter the outbox relies on as its crash-safety guard.
 
 ### Integration adapters
 
-Define a common reconciliation adapter for:
+> **Boundary decision (`nostrig-m58j`, 2026-09-22): adapter-SDK-only, and permanent.** The integrations platform is complete (see the *Integrations platform — complete* deliverable below and the [integrations rollout](integrations-platform-rollout.md)), and the boundary it drew is now standing policy rather than a way-station. Manifest ships and maintains a **small set of high-value reference adapters** plus a **versioned [adapter SDK](integration-adapter-sdk.md) with a conformance harness**; every other integration is built and operated by a third party against that SDK. This is §"What not to build" item 10 ("every integration as core code") applied rather than waived — a reconciliation adapter per vendor, living in this repository and reconciled against a live external API per install, is precisely the maintenance surface that directive declines. The earlier flat list of vendors in this section promised the opposite; that list is retired and replaced by the two lists below.
 
-- GitHub and GitLab issues/PRs.
-- Gitea.
-- Slack.
-- Sentry.
-- Zendesk/Intercom/Front-style customer intake.
-- Jira synchronization and imports.
-- Generic webhook/automation platforms.
+The reference adapters that shipped, maintained as worked examples of the contract rather than as the integration surface:
 
-Each adapter declares field authority and echo-suppression policy. Reuse the existing revision and ETag patterns from `internal/reconcile`.
+- Gitea, GitHub, and GitLab issue/PR **observation sources** — revision-safe and read-only.
+- Gitea/GitHub/GitLab **loop-safe forge writers**, echo-suppressed.
+- **Slack delivery**, over the hardened notification webhook transport.
+- **Jira import** — one-way, through the reversible signed-batch import path (see *Imports/exports — complete* and [`imports-exports-rollout.md`](imports-exports-rollout.md)).
+- A **polling-accelerator webhook receiver** — an inbound hint that a poll is due, never an authority.
+- **Outbound webhook delivery** with HMAC signatures, bounded retry/backoff, a dead-letter queue, and **replay** (`manifest notify webhook-replay list|replay`, `nostrig-m58j`). Replay is the one integration surface that ships as a first-class operator command rather than as an SDK adapter, because it recovers the built-in delivery lane's own dead letters; see the Webhooks note above.
+
+**Explicitly outside the built-in commitment**, to be built by third parties on the SDK rather than scheduled here:
+
+- **Sentry** ingestion.
+- **Zendesk/Intercom/Front-style customer intake.** The customer/SLA workstream landed the *entities* such an adapter would target, but code that speaks one support desk's API is a third-party concern, not core code.
+- **Two-way Jira synchronization.** One-way Jira import ships as above; bidirectional sync — field authority, echo suppression, and conflict reconciliation against a live external system per install — is exactly the per-vendor surface this boundary exists to refuse.
+
+Third parties integrating any of these build against the versioned [adapter SDK](integration-adapter-sdk.md): it declares field authority and echo-suppression policy and reuses the revision/ETag reconciliation patterns from `internal/reconcile`, and its conformance harness certifies an adapter against the contract without that adapter living in this tree.
 
 ## 12. UI and local-first sync
 
@@ -1145,8 +1152,8 @@ should be able to tell them apart without reading eleven rollout documents.
 | scope | Relay-history GC and index compaction | Built. Signed owner-only `manifest.retention-policy.v1`, checkpoint-anchored planning, and a plan→prove→delete safety engine (`nostrig-jifg`); the signed append-only `retention/compact` record that authorizes deletion and the fold exclusion that makes it reproducible (`nostrig-v4zf`); and the archive/restore path that reproduces a pruning (`nostrig-2xpy`). See `docs/designs/relay-history-gc.md` and `docs/designs/backup-restore-archive-v1.md` §3b | `nostrig-jifg` `nostrig-v4zf` `nostrig-2xpy` | Closed. A compacted repository archives and restores to byte-identical projections, and a relay re-serving the pruned events does not move them. Residual limits, stated rather than closed: a compaction landing between the backup's two passes refuses the archive rather than surviving it, and two operators compacting one repository converge on projections but not on which bytes each still holds — `docs/designs/backup-restore-archive-v1.md` §9 |
 | scope | Semantic duplicate detection | Deferred by the Phase 1 duplicate-detection row; only exact and lexical landed | `nostrig-cs2r` | Implement with embeddings as a derived index property, or assert the absence so the inventory row stops resting on a bead alone |
 | scope | Automatic dispatch | Narrowed from "swarm run execution, patrol scheduling, automatic dispatch" once the terms were checked against the runtime: swarm run execution is delivered (a `swarm` formula pours through the same durable signed path as `work`), and patrol scheduling is a declined boundary the formula runtime refuses by type and a test asserts. Automatic dispatch — acting on the validator's waves unasked — is the remainder | `nostrig-xjlj` | Dispatch must travel the ordinary signed create/claim path under the caller's own authority, as recurrence did: no dispatcher method, no dispatcher role, and specifically not an automation principal, since the caller's own create/claim authority already gates every state change it would make |
-| scope | Sentry, support-desk intake and two-way Jira sync adapters | Named in §11 and unbuilt; §"What not to build" also declines integrations-as-core-code | `nostrig-m58j` | Decide explicitly: schedule them, or declare the adapter-SDK-only boundary and amend §11 |
-| scope | Multi-region coordinator replication | Decided: [Fork-Per-Region](multi-region-fork-model.md). "Who wins when two regions diverge" is a signed coordination-authority question; a second region is a separate deployment with its own epoch and signer, so active-active replication under one authority (signed merge rule or elective epoch handover) is declined | `nostrig-ntu1` | Not built by design; forks share relays for observation only, never authority |
+| ~~scope~~ **DECIDED** | ~~Sentry, support-desk intake and two-way Jira sync adapters~~ | Named in §11 and unbuilt; §"What not to build" also declines integrations-as-core-code | `nostrig-m58j` | **Closed. Adapter-SDK-only boundary declared permanent** in §11: Sentry, support-desk intake, and two-way Jira sync are moved out of the built-in commitment and pointed at the versioned adapter SDK; the shipped reference adapters (forge observation/writers, Slack delivery, one-way Jira import, polling-accelerator receiver) stay. Outbound webhook **replay** shipped as the one carve-out (`manifest notify webhook-replay`) |
+| ~~scope~~ **DECIDED** | ~~Multi-region coordinator replication~~ | Decided: [Fork-Per-Region](multi-region-fork-model.md). "Who wins when two regions diverge" is a signed coordination-authority question; a second region is a separate deployment with its own epoch and signer, so active-active replication under one authority (signed merge rule or elective epoch handover) is declined | `nostrig-ntu1` | Not built by design; forks share relays for observation only, never authority |
 | scope | Streaming indexer rebuild | Rebuild is bounded by pre-flight ceilings that refuse rather than leave a half-index | `nostrig-gcxv` | Only worth doing when a corpus outgrows the ceiling |
 | scope | SAML assertion bridge | OIDC code+PKCE shipped; SAML is a separate protocol surface | `nostrig-tsq1` | Only on demonstrated enterprise demand |
 | scope | TypeScript SDK for non-browser Node integrations | The Go SDK is the reference; the browser is a peer, not an SDK consumer | `nostrig-firt` | Generate from the same published contract the Go SDK is generated from |

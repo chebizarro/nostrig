@@ -2,6 +2,14 @@
 
 Status: module-internal version 1 (`internal/integrationsdk`). Public packaging and compatibility guarantees are deferred to workstream `nostrig-8h5`.
 
+## SDK-first integration boundary
+
+This SDK is the sanctioned — and permanent — way to integrate a system Manifest does not ship a reference adapter for. The [replacement plan §11 boundary decision](nostrig-linear-beads-replacement-plan.md) (`nostrig-m58j`) makes adapter-SDK-only standing policy: Manifest maintains a small set of high-value reference adapters (Gitea/GitHub/GitLab observation sources and forge writers, Slack delivery, one-way Jira import, and the inbound polling-accelerator receiver) as worked examples of these contracts, and everything else — Sentry, Zendesk/Intercom/Front-style customer intake, two-way Jira synchronisation — is built and operated by a third party against this SDK. A per-vendor reconciliation adapter living in this repository, reconciled against a live external API per install, is exactly the maintenance surface that decision declines.
+
+The contract a third-party adapter must satisfy is the version 1 contracts and required invariants below, certified by the conformance harness (`internal/integrationsdk/conformance`) without the adapter living in this tree. The authority boundary is not negotiable per adapter: an adapter never owns Manifest state, and its I/O is a side effect of an already-materialized caller-signed operation, never a precondition for one.
+
+The one integration surface that ships as first-class Manifest code rather than as an SDK adapter is **outbound notification-webhook delivery and replay**, which lives in the notification worker (`internal/notificationworker`), not in this SDK. It carries HMAC signing, bounded retry/backoff, a dead-letter queue, and the `manifest notify webhook-replay` operator command; it is a built-in delivery lane for Manifest's own notifications, not a reconciliation adapter for an external system, so the boundary above does not apply to it. The *inbound* webhook receiver described under “Webhook polling accelerator” is part of this SDK and is a wake signal only.
+
 ## Authority boundary
 
 An adapter never owns Manifest state. Manifest changes are accepted only as caller-signed Nostr operations from granted principals through the existing `internal/developmentautomation` journal and materializer path. An ACK is transport metadata, not proof of materialization.

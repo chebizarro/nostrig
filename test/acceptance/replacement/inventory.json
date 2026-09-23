@@ -1400,7 +1400,8 @@
             "nostrig-gnd",
             "nostrig-1c2",
             "nostrig-pkr",
-            "nostrig-i0z"
+            "nostrig-i0z",
+            "nostrig-m58j"
           ]
         }
       ],
@@ -1452,14 +1453,26 @@
           "package": "internal/developmentautomation",
           "test": "TestGitLabSourceSuppressesReservedManifestStatusEcho",
           "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "internal/notificationworker",
+          "test": "TestReplayDeadLetterDeliversOnceAndIsIdempotent",
+          "gate": "test"
+        },
+        {
+          "kind": "go",
+          "package": "cmd/manifest",
+          "test": "TestWebhookReplayListThenReplayDeliversAndIsIdempotent",
+          "gate": "test"
         }
       ],
       "state": "PARTIAL",
       "partial_scope": {
         "declared_limits": [
           "An inbound webhook is a polling accelerator and never payload authority: a forged delivery can neither wake a poller into believing it nor leak.",
-          "Reference adapters are Gitea, GitHub, GitLab, NIP-34, and Slack. The plan's other named adapter targets — Sentry, Zendesk/Intercom/Front-style intake, and two-way Jira synchronisation — are not built; the versioned adapter SDK is the extension point.",
-          "Outbound webhook subscriptions have retry, backoff and dead-lettering but no replay command."
+          "Reference adapters are Gitea, GitHub, GitLab, NIP-34, and Slack. The adapter-SDK-only boundary is permanent policy (§11 decision, nostrig-m58j): Sentry, Zendesk/Intercom/Front-style intake, and two-way Jira synchronisation are deliberately outside the built-in commitment rather than a shortfall — third parties build them on the versioned adapter SDK, which is the extension point.",
+          "Outbound webhook subscriptions have HMAC signatures, retry, backoff, dead-lettering, and replay: `manifest notify webhook-replay list|replay` re-attempts dead letters through the ordinary outbound path, re-sending each notification's original idempotency key so a stale entry that already reached the endpoint is not double-delivered."
         ],
         "fail_if_improved": [
           {
@@ -1470,10 +1483,8 @@
           }
         ]
       },
-      "deferral_beads": [
-        "nostrig-m58j"
-      ],
-      "notes": "The plan also lists 'every integration as core code' under what not to build, so the SDK plus reference adapters may be the right permanent boundary; nostrig-m58j exists to decide that explicitly rather than let three named adapters quietly disappear."
+      "deferral_beads": [],
+      "notes": "Decided (nostrig-m58j): the adapter-SDK-only boundary is the permanent answer, recorded in §11 of the plan. Manifest maintains reference adapters plus the versioned SDK; Sentry, support-desk intake, and two-way Jira sync are third-party SDK work, not core code. Outbound webhook replay shipped as the one first-class command carve-out."
     },
     {
       "category": "analytics-insights-and-dashboards",

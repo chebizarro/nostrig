@@ -37,7 +37,7 @@ func newNotifyCmd() *cobra.Command {
 		Short: "Derive notifications from indexed sources and deliver them privately",
 	}
 	cmd.PersistentFlags().Bool("json", false, "Emit a stable machine-readable JSON envelope")
-	cmd.AddCommand(newNotifyRunCmd(), newNotifyDaemonCmd())
+	cmd.AddCommand(newNotifyRunCmd(), newNotifyDaemonCmd(), newWebhookReplayCmd())
 	return cmd
 }
 
