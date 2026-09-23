@@ -228,7 +228,7 @@ func preparePour(t *testing.T, command *gonostr.Event, repository string, policy
 		},
 		Audit: discardPourAudit{},
 		DualWrite: &taskfabric.DualWriteConfig{
-			Enabled: true, PolicyReferences: map[string]taskfabric.PolicyReference{repository: policy},
+			Mode: taskfabric.ModeDualWrite, PolicyReferences: map[string]taskfabric.PolicyReference{repository: policy},
 		},
 		MoleculeMutations: &taskfabric.MoleculeMutationPreparer{
 			State: absentMoleculeRun{}, Hierarchy: acceptingPourHierarchy{},

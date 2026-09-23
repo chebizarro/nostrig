@@ -112,7 +112,7 @@ func TestTaskSupersedeRPCPreparesOrderedGroupAndLinkedACK(t *testing.T) {
 	old := &MutationBundle{BundleID: "old-bundle", Repository: repository, TaskID: "old", ResultCheckpoint: protocol.TaskCheckpointV3{Task: protocol.TaskStateV3{ID: "old"}}, LegacyResult: json.RawMessage(`{"task_id":"old","superseded_by":"new"}`)}
 	ledger := &linkedTestLedger{memoryLedger: memory, result: &LinkedTaskMutationResult{BundleIDs: []string{replacement.BundleID, old.BundleID}, Bundles: []*MutationBundle{replacement, old}}}
 	handler := testHandler(ledger)
-	handler.DualWrite = &DualWriteConfig{Enabled: true, PolicyReferences: map[string]PolicyReference{repository: {Coordinate: "policy", EventID: testID(33).Hex()}}}
+	handler.DualWrite = &DualWriteConfig{Mode: ModeDualWrite, PolicyReferences: map[string]PolicyReference{repository: {Coordinate: "policy", EventID: testID(33).Hex()}}}
 	params, _ := json.Marshal(map[string]any{"task_id": "old", "base_event_id": oldBase, "replacement_task_id": "new", "replacement_base_event_id": replacementBase, "reason": "redesign", "repo_addr": repository})
 	request := cascontextvm.Request{ID: json.RawMessage(`"supersede"`), Method: "task/supersede", Params: params}
 	content, _ := json.Marshal(request)

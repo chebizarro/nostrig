@@ -238,8 +238,11 @@ func (h *Handler) HandleIntent(ctx context.Context, ev *gonostr.Event, now time.
 			resp = cascontextvm.NewResponse(req.ID, result)
 		} else {
 			var conflict *ConflictError
+			var fallback *V3AuthorityFallbackError
 			if errors.As(dispatchErr, &conflict) {
 				resp = cascontextvm.Response{JSONRPC: cascontextvm.JSONRPCVersion, ID: req.IDOrNull(), Error: &cascontextvm.Error{Code: conflictErrorCode, Message: conflict.Error(), Data: conflict.responseData()}}
+			} else if errors.As(dispatchErr, &fallback) {
+				resp = cascontextvm.NewErrorResponse(req.ID, v3AuthorityFallbackCode, fallback.Error())
 			} else {
 				resp = cascontextvm.NewErrorResponse(req.ID, cascontextvm.InternalErrorCode, dispatchErr.Error())
 			}
@@ -258,8 +261,11 @@ func (h *Handler) responseForDispatchError(ev *gonostr.Event, dispatchErr error,
 	}
 	var response cascontextvm.Response
 	var conflict *ConflictError
+	var fallback *V3AuthorityFallbackError
 	if errors.As(dispatchErr, &conflict) {
 		response = cascontextvm.Response{JSONRPC: cascontextvm.JSONRPCVersion, ID: request.IDOrNull(), Error: &cascontextvm.Error{Code: conflictErrorCode, Message: conflict.Error(), Data: conflict.responseData()}}
+	} else if errors.As(dispatchErr, &fallback) {
+		response = cascontextvm.NewErrorResponse(request.ID, v3AuthorityFallbackCode, fallback.Error())
 	} else {
 		response = cascontextvm.NewErrorResponse(request.ID, cascontextvm.InternalErrorCode, dispatchErr.Error())
 	}
@@ -1109,6 +1115,13 @@ func (h *Handler) task(ctx context.Context, id string) (*beadspb.Issue, error) {
 	if id == "" {
 		return nil, fmt.Errorf("task_id is required")
 	}
+	// Read exemption (nostrig-ygif): the v3-authoritative mutation path is
+	// fail-closed against a V2 fallback (the V3AuthorityFallbackError guard in
+	// RelayLedger.prepareTaskMutationLocked), but read-only task queries still read
+	// the V2 ledger here because no V3-checkpoint-backed query index exists yet.
+	// This read is deliberately left routed to V2 under that named follow-up rather
+	// than silently breaking every read in v3-authoritative mode; re-routing it is
+	// the read half of the cutover.
 	issue, err := h.Ledger.GetTask(ctx, id)
 	if err != nil {
 		return nil, err

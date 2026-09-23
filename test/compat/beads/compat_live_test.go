@@ -353,7 +353,7 @@ func (e *liveEnvironment) launchCoordinator(ready context.Context) error {
 		// the coordinator compare the policy bd cites on import against the
 		// policy that was actually published.
 		DualWrite: taskfabric.DualWriteConfig{
-			Enabled:               true,
+			Mode:                  taskfabric.ModeDualWrite,
 			MaterializerStatePath: filepath.Join(e.artifactDir, "materializer.json"),
 			ProtocolVersion:       localindex.DefaultProtocolVersion,
 			MaterializerVersion:   localindex.DefaultMaterializerVersion,

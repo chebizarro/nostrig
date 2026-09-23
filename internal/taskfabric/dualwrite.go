@@ -26,9 +26,77 @@ import (
 
 const reconciliationRequiredCode = "reconciliation_required"
 
+// DualWriteMode selects the V2/V3 runtime authority for a served instance. The
+// four modes are the ordered rollout stages of the cutover contract
+// (docs/designs/dual-write-runtime-contract.md):
+//
+//   - legacy: V2-only. No V3 bundle is prepared or published. This is the
+//     default a deployment boots into and the state shadow rolls back to.
+//   - shadow: prepare every mutation's full V3 bundle and assert strict V2/V3
+//     equivalence, but publish nothing and mutate no authoritative state. A
+//     non-publishing canary; disabling it leaves V2 exactly as it was.
+//   - dual-write: publish the durable V3/V2 bundle. V2 remains the client
+//     compatibility authority, but every ACK proves the complete bundle.
+//   - v3-authoritative: like dual-write for publication, but refuses to read or
+//     write against a V2 base when no V3 checkpoint exists (fail-closed).
+type DualWriteMode string
+
+const (
+	ModeLegacy          DualWriteMode = "legacy"
+	ModeShadow          DualWriteMode = "shadow"
+	ModeDualWrite       DualWriteMode = "dual-write"
+	ModeV3Authoritative DualWriteMode = "v3-authoritative"
+)
+
+// orderedDualWriteModes is the rollout order. Adjacency here defines the legal
+// one-step transitions the rollback matrix permits.
+var orderedDualWriteModes = []DualWriteMode{ModeLegacy, ModeShadow, ModeDualWrite, ModeV3Authoritative}
+
+// ValidDualWriteMode reports whether s names one of the four runtime modes.
+func ValidDualWriteMode(s DualWriteMode) bool {
+	return dualWriteModeIndex(s) >= 0
+}
+
+func dualWriteModeIndex(m DualWriteMode) int {
+	for i, candidate := range orderedDualWriteModes {
+		if candidate == m {
+			return i
+		}
+	}
+	return -1
+}
+
+// ModeTransitionAllowed reports whether an operator may boot in mode `to` after
+// last serving in mode `from`. The rollback matrix permits moving at most one
+// rollout stage per restart in either direction --
+// legacy<->shadow<->dual-write<->v3-authoritative -- because the durable state
+// files (outbox.json, commands.json, materializer-state.json) are preserved
+// across a mode change and a single step never strands quorate V3 history. An
+// empty `from` is a fresh deployment with no prior mode and may boot any valid
+// mode.
+func ModeTransitionAllowed(from, to DualWriteMode) bool {
+	if !ValidDualWriteMode(to) {
+		return false
+	}
+	if strings.TrimSpace(string(from)) == "" {
+		return true
+	}
+	fi, ti := dualWriteModeIndex(from), dualWriteModeIndex(to)
+	if fi < 0 {
+		return false
+	}
+	delta := fi - ti
+	if delta < 0 {
+		delta = -delta
+	}
+	return delta <= 1
+}
+
 // DualWriteConfig contains immutable V3 planner inputs and durable state.
 type DualWriteConfig struct {
-	Enabled                bool
+	// Mode selects the runtime authority. The zero value is legacy (V2-only), so
+	// an unconfigured handler behaves exactly as it did before dual-write.
+	Mode                   DualWriteMode
 	MaterializerStatePath  string
 	ProtocolVersion        string
 	MaterializerVersion    string
@@ -36,16 +104,49 @@ type DualWriteConfig struct {
 	MigrationAuthorization materializer.AuthorizationDecision
 }
 
+// engaged reports whether the instance prepares V3 bundles at all. It is false
+// only for legacy (V2-only) or a nil/zero config.
+func (c *DualWriteConfig) engaged() bool {
+	return c != nil && c.Mode != ModeLegacy && strings.TrimSpace(string(c.Mode)) != ""
+}
+
+// publishes reports whether the instance publishes the durable V3/V2 bundle.
+// Shadow prepares and compares but publishes nothing, so only dual-write and
+// v3-authoritative return true.
+func (c *DualWriteConfig) publishes() bool {
+	return c != nil && (c.Mode == ModeDualWrite || c.Mode == ModeV3Authoritative)
+}
+
+// shadow reports the non-publishing observation mode.
+func (c *DualWriteConfig) shadow() bool {
+	return c != nil && c.Mode == ModeShadow
+}
+
+// v3Authoritative reports the mode that refuses a V2 read/write fallback when no
+// V3 checkpoint exists for a task.
+func (c *DualWriteConfig) v3Authoritative() bool {
+	return c != nil && c.Mode == ModeV3Authoritative
+}
+
 func (c DualWriteConfig) materializerConfig() materializer.Config {
 	return materializer.Config{ProtocolVersion: strings.TrimSpace(c.ProtocolVersion), MaterializerVersion: strings.TrimSpace(c.MaterializerVersion)}
 }
 
 func (c DualWriteConfig) Validate(repositories []string, outboxPath, journalPath string) error {
-	if !c.Enabled {
+	if !c.engaged() {
 		return nil
 	}
-	if strings.TrimSpace(outboxPath) == "" || strings.TrimSpace(journalPath) == "" || strings.TrimSpace(c.MaterializerStatePath) == "" {
-		return fmt.Errorf("dual-write requires outbox, command journal, and materializer-state paths")
+	if !ValidDualWriteMode(c.Mode) {
+		return fmt.Errorf("unknown dual-write mode %q", c.Mode)
+	}
+	// Every engaged mode prepares real V3 bundles, so it needs the materializer
+	// state it reads the current checkpoint from. Only the publishing modes touch
+	// the durable outbox and command journal; shadow observes without either.
+	if strings.TrimSpace(c.MaterializerStatePath) == "" {
+		return fmt.Errorf("%s mode requires a materializer-state path", c.Mode)
+	}
+	if c.publishes() && (strings.TrimSpace(outboxPath) == "" || strings.TrimSpace(journalPath) == "") {
+		return fmt.Errorf("%s mode requires outbox and command journal paths", c.Mode)
 	}
 	if strings.TrimSpace(c.ProtocolVersion) == "" || strings.TrimSpace(c.MaterializerVersion) == "" {
 		return fmt.Errorf("dual-write protocol and materializer versions are required")
@@ -307,7 +408,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 			return nil, parseErr
 		}
 		if present {
-			if h.DualWrite == nil || !h.DualWrite.Enabled {
+			if !h.DualWrite.engaged() {
 				return nil, fmt.Errorf("add_edges and remove_edge_ids require dual-write dependency validation")
 			}
 			explicitDependencyDelta = &delta
@@ -382,7 +483,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("molecule mutation requires durable dual-write execution")
 		}
 		var group *MutationGroup
@@ -458,7 +559,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("team policy mutation requires durable dual-write execution")
 		}
 		preparer := h.TeamPolicyMutations
@@ -545,7 +646,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("workflow configuration publication requires durable dual-write execution")
 		}
 		preparer := h.WorkflowMutations
@@ -577,7 +678,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("template publication requires durable dual-write execution")
 		}
 		preparer := h.TemplateMutations
@@ -612,7 +713,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("triage publication requires durable dual-write execution")
 		}
 		preparer := h.TriageMutations
@@ -657,7 +758,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("project health publication requires durable dual-write execution")
 		}
 		preparer := h.ProjectHealthMutations
@@ -691,7 +792,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("customer publication requires durable dual-write execution")
 		}
 		preparer := h.CustomerMutations
@@ -734,7 +835,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("conversation publication requires durable dual-write execution")
 		}
 		preparer := h.ConversationMutations
@@ -776,7 +877,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("sla policy publication requires durable dual-write execution")
 		}
 		preparer := h.SLAPolicyMutations
@@ -801,7 +902,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("abuse budget publication requires durable dual-write execution")
 		}
 		preparer := h.AbuseBudgetMutations
@@ -826,7 +927,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("retention policy publication requires durable dual-write execution")
 		}
 		preparer := h.RetentionMutations
@@ -851,7 +952,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("compaction record publication requires durable dual-write execution")
 		}
 		preparer := h.RetentionMutations
@@ -879,7 +980,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("identity publication requires durable dual-write execution")
 		}
 		preparer := h.IdentityMutations
@@ -915,7 +1016,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("routing rules publication requires durable dual-write execution")
 		}
 		preparer := h.RoutingRulesMutations
@@ -940,7 +1041,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("project publication requires durable dual-write execution")
 		}
 		preparer := h.ProjectMutations
@@ -986,7 +1087,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("cycle publication requires durable dual-write execution")
 		}
 		preparer := h.CycleMutations
@@ -1039,7 +1140,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("saved view publication requires durable dual-write execution")
 		}
 		preparer := h.SavedViewMutations
@@ -1087,7 +1188,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("dashboard publication requires durable dual-write execution")
 		}
 		preparer := h.DashboardMutations
@@ -1132,7 +1233,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("app registration publication requires durable dual-write execution")
 		}
 		preparer := h.AppRegistrationMutations
@@ -1177,7 +1278,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("view intent publication requires durable dual-write execution")
 		}
 		preparer := h.ViewIntentMutations
@@ -1209,7 +1310,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("notification state publication requires durable dual-write execution")
 		}
 		preparer := h.NotificationStateMutations
@@ -1254,7 +1355,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("notification delivery requires durable dual-write execution")
 		}
 		preparer := h.NotificationDeliveries
@@ -1287,7 +1388,7 @@ func (h *Handler) PrepareIntent(ctx context.Context, event *gonostr.Event, now t
 		if err := h.authorize(ctx, event, request.Method, params, caller, now.UTC()); err != nil {
 			return nil, err
 		}
-		if h.DualWrite == nil || !h.DualWrite.Enabled {
+		if !h.DualWrite.engaged() {
 			return nil, fmt.Errorf("cycle rollover requires durable dual-write execution")
 		}
 		if h.CycleRollover == nil {
@@ -1605,6 +1706,36 @@ func (h *Handler) ResponseForGroup(prepared *PreparedIntent, receipts []*Mutatio
 	return response, nil
 }
 
+// ShadowAcknowledge runs a mutation through full V3 preparation -- which asserts
+// strict V2/V3 shadow equivalence for every class that carries an equivalence
+// check -- and returns the acknowledgement derived from the prepared, signed
+// bundle WITHOUT publishing any event or mutating authoritative state. It is the
+// non-publishing shadow canary: a preparation or equivalence failure surfaces as
+// the command's error for an operator to observe, and a success proves the exact
+// bundle a promotion to dual-write would publish. Nothing here reaches a relay or
+// the materializer state, so disabling shadow leaves V2 exactly as it was.
+func (h *Handler) ShadowAcknowledge(ctx context.Context, event *gonostr.Event, now time.Time) (*gonostr.Event, error) {
+	if h == nil || event == nil {
+		return nil, fmt.Errorf("handler and intent are required")
+	}
+	prepared, err := h.PrepareIntent(ctx, event, now)
+	if err != nil {
+		return nil, err
+	}
+	bundles := prepared.Bundles
+	if len(bundles) == 0 {
+		bundles = []*MutationBundle{prepared.Bundle}
+	}
+	receipts := make([]*MutationReceipt, 0, len(bundles))
+	for _, bundle := range bundles {
+		if bundle == nil {
+			return nil, fmt.Errorf("shadow preparation produced no bundle")
+		}
+		receipts = append(receipts, receiptForBundle(bundle))
+	}
+	return h.ResponseForGroup(prepared, receipts, now.UTC())
+}
+
 // OrderedBundlePublisher is the A2 durable publication boundary.
 type OrderedBundlePublisher interface {
 	EnqueueSignedBundle(context.Context, nip34.SignedPublicationBundle) (*nip34.BundleReport, error)
@@ -1626,6 +1757,20 @@ type MutationExecutor struct {
 	Now                 func() time.Time
 	PhaseHook           func(CommandPhase)
 	DependencyValidator *dependency.Validator
+}
+
+// V3AuthorityFallbackError is returned in v3-authoritative mode when a mutation
+// (or the authoritative current-state read it performs) would fall back to a V2
+// source because the task has no V3 checkpoint. It is fail-closed and a distinct
+// type so a caller -- and a later routing handler -- can tell "V3 refused to read
+// or write V2" apart from a not-found or a generic failure.
+type V3AuthorityFallbackError struct {
+	Resource string
+	Reason   string
+}
+
+func (e *V3AuthorityFallbackError) Error() string {
+	return fmt.Sprintf("v3-authoritative mode refuses V2 fallback for %s: %s", e.Resource, e.Reason)
 }
 
 type ReconciliationRequiredError struct{ Reason string }

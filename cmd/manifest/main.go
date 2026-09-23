@@ -761,6 +761,8 @@ func newServeCmd() *cobra.Command {
 	var commandJournalPath string
 	var commandRetention time.Duration
 	var dualWrite bool
+	var mode string
+	var fromMode string
 	var materializerStatePath string
 	var v3ProtocolVersion string
 	var v3MaterializerVersion string
@@ -845,8 +847,12 @@ func newServeCmd() *cobra.Command {
 		if journalPath == "" {
 			journalPath = defaultCommandJournalPath(outboxPath)
 		}
+		resolvedMode, err := resolveServeMode(cmd, mode, fromMode, dualWrite)
+		if err != nil {
+			return err
+		}
 		statePath := strings.TrimSpace(materializerStatePath)
-		if statePath == "" && dualWrite {
+		if statePath == "" && resolvedMode != taskfabric.ModeLegacy {
 			statePath = filepath.Join(filepath.Dir(outboxPath), "materializer-state.json")
 		}
 		policies, err := parseV3PolicyReferences(append(v3PolicyReferences, splitPolicyReferenceEnv(envutil.Get("MANIFEST_V3_POLICY_REFERENCES"))...))
@@ -872,7 +878,7 @@ func newServeCmd() *cobra.Command {
 			DependencyPolicyPaths: cleanStrings(append(append([]string(nil), dependencyPolicies...),
 				splitEnvList(envutil.Get("MANIFEST_DEPENDENCY_POLICY"))...)),
 			DualWrite: taskfabric.DualWriteConfig{
-				Enabled: dualWrite, MaterializerStatePath: statePath, ProtocolVersion: v3ProtocolVersion, MaterializerVersion: v3MaterializerVersion,
+				Mode: resolvedMode, MaterializerStatePath: statePath, ProtocolVersion: v3ProtocolVersion, MaterializerVersion: v3MaterializerVersion,
 				PolicyReferences: policies, MigrationAuthorization: materializer.AuthorizationDecision{Outcome: materializer.AuthorizationAllow, Capabilities: capabilities},
 			},
 		})
@@ -906,7 +912,9 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().IntVar(&circuitFailureLimit, "relay-circuit-failures", 3, "Consecutive failures before opening a relay circuit")
 	cmd.Flags().DurationVar(&circuitCooldown, "relay-circuit-cooldown", 30*time.Second, "Relay circuit-breaker cooldown")
 	cmd.Flags().DurationVar(&outboxDrainInterval, "outbox-drain-interval", time.Second, "How often to drain due outbox deliveries")
-	cmd.Flags().BoolVar(&dualWrite, "dual-write", envBool("MANIFEST_DUAL_WRITE", false), "Publish task mutations through the durable V3 dual-write workflow")
+	cmd.Flags().StringVar(&mode, "mode", "", "Runtime authority mode: legacy (default, V2-only), shadow, dual-write, or v3-authoritative; also reads MANIFEST_MODE")
+	cmd.Flags().StringVar(&fromMode, "from-mode", strings.TrimSpace(envutil.Get("MANIFEST_FROM_MODE")), "Last-served mode; startup fails closed if moving to --mode is not a single adjacent rollout step")
+	cmd.Flags().BoolVar(&dualWrite, "dual-write", envBool("MANIFEST_DUAL_WRITE", false), "Deprecated alias for --mode=dual-write; removed after the cutover")
 	cmd.Flags().StringVar(&materializerStatePath, "materializer-state-path", strings.TrimSpace(envutil.Get("MANIFEST_MATERIALIZER_STATE_PATH")), "Exact V3 materializer state; defaults beside the outbox")
 	cmd.Flags().StringVar(&hierarchyIndexPath, "hierarchy-index-db", strings.TrimSpace(envutil.Get("MANIFEST_INDEX_DB")), "Writable indexed projection database used for hierarchy validation and display-ID reservations")
 	cmd.Flags().StringArrayVar(&dependencyPolicies, "dependency-policy", nil, "Strict dependency policy document for one served repository (repeatable; also reads MANIFEST_DEPENDENCY_POLICY). Without one every dependency mutation is refused as dependency_policy_unresolved")
@@ -918,6 +926,45 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().StringSliceVar(&v3MigrationCapabilities, "v3-migration-capability", nil, "Migration authority capability (repeatable; defaults to the full fixed capability set)")
 	addSigningFlags(cmd, &signing)
 	return cmd
+}
+
+// resolveServeMode resolves the runtime authority mode from --mode, the
+// MANIFEST_MODE env, and the deprecated --dual-write/MANIFEST_DUAL_WRITE alias,
+// then enforces the rollback matrix against --from-mode. Precedence: an explicit
+// --mode wins (and refuses to also carry --dual-write); MANIFEST_MODE is next;
+// the deprecated alias is last and prints a one-time notice. The default is
+// legacy (V2-only), which is the historical default before dual-write existed.
+func resolveServeMode(cmd *cobra.Command, mode, fromMode string, dualWrite bool) (taskfabric.DualWriteMode, error) {
+	resolved := taskfabric.ModeLegacy
+	switch {
+	case cmd.Flags().Changed("mode"):
+		if cmd.Flags().Changed("dual-write") {
+			return "", fmt.Errorf("set --mode or the deprecated --dual-write, not both")
+		}
+		resolved = taskfabric.DualWriteMode(strings.TrimSpace(mode))
+		if !taskfabric.ValidDualWriteMode(resolved) {
+			return "", fmt.Errorf("unknown --mode %q: expected legacy, shadow, dual-write, or v3-authoritative", mode)
+		}
+	case strings.TrimSpace(envutil.Get("MANIFEST_MODE")) != "":
+		env := strings.TrimSpace(envutil.Get("MANIFEST_MODE"))
+		resolved = taskfabric.DualWriteMode(env)
+		if !taskfabric.ValidDualWriteMode(resolved) {
+			return "", fmt.Errorf("unknown MANIFEST_MODE %q: expected legacy, shadow, dual-write, or v3-authoritative", env)
+		}
+	case dualWrite:
+		fmt.Fprintln(os.Stderr, "warning: --dual-write/MANIFEST_DUAL_WRITE is deprecated; use --mode=dual-write (or shadow / v3-authoritative). This alias will be removed after the cutover.")
+		resolved = taskfabric.ModeDualWrite
+	}
+	if from := strings.TrimSpace(fromMode); from != "" {
+		fm := taskfabric.DualWriteMode(from)
+		if !taskfabric.ValidDualWriteMode(fm) {
+			return "", fmt.Errorf("unknown --from-mode %q: expected legacy, shadow, dual-write, or v3-authoritative", from)
+		}
+		if !taskfabric.ModeTransitionAllowed(fm, resolved) {
+			return "", fmt.Errorf("mode transition %s -> %s is not a single adjacent rollout step; move one stage at a time (legacy<->shadow<->dual-write<->v3-authoritative)", fm, resolved)
+		}
+	}
+	return resolved, nil
 }
 
 func envDefault(name, fallback string) string {

@@ -23,9 +23,12 @@ const (
 )
 
 type commandProcessor struct {
-	journal        *CommandJournal
-	handler        *Handler
-	executor       *MutationExecutor
+	journal  *CommandJournal
+	handler  *Handler
+	executor *MutationExecutor
+	// shadow runs mutations through preparation and strict V2/V3 equivalence for
+	// observation, publishing nothing and mutating no authoritative state.
+	shadow         bool
 	signer         nip34.Signer
 	contextSigner  casnostr.Signer
 	relays         []string
@@ -216,7 +219,16 @@ func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord)
 
 	var response *gonostr.Event
 	var err error
-	if p.executor != nil && p.journal != nil && mutationMethod(&record.Command) {
+	if p.shadow && mutationMethod(&record.Command) {
+		// Non-publishing shadow canary: prepare the full V3 bundle and assert
+		// strict V2/V3 equivalence, but publish nothing and mutate no authoritative
+		// state. A mismatch surfaces as the command's protocol error for an
+		// operator to observe; V2 clients and reads are unaffected.
+		response, err = p.handler.ShadowAcknowledge(ctx, &record.Command, p.timeNow())
+		if err != nil {
+			response, err = p.handler.responseForDispatchError(&record.Command, err, p.timeNow())
+		}
+	} else if p.executor != nil && p.journal != nil && mutationMethod(&record.Command) {
 		var advanced *CommandRecord
 		advanced, response, err = p.executor.Run(ctx, record)
 		if advanced != nil {

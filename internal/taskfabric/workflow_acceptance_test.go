@@ -95,7 +95,7 @@ func newWorkflowAcceptanceFixture(t *testing.T, mode protocol.WorkflowMode) *wor
 	handler := &Handler{
 		Ledger: ledger, Recipient: owner, Audit: discardAudit{},
 		ACL:              map[string]CallerPolicy{caller.Hex(): {Roles: []Role{RoleAdmin}, Repositories: []string{"*"}}},
-		DualWrite:        &DualWriteConfig{Enabled: true, PolicyReferences: map[string]PolicyReference{repository: policy}},
+		DualWrite:        &DualWriteConfig{Mode: ModeDualWrite, PolicyReferences: map[string]PolicyReference{repository: policy}},
 		WorkflowResolver: resolver, WorkflowPolicies: policies,
 		WorkflowConfigurations: IndexstoreWorkflowConfigurationStateRepository{Store: store},
 	}

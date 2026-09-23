@@ -45,6 +45,11 @@ type RelayLedger struct {
 	PolicyReferences        map[string]PolicyReference
 	MigrationAuthorization  materializer.AuthorizationDecision
 	DependencyValidator     *dependency.Validator
+	// V3Authoritative refuses to prepare a mutation against a V2 base when the
+	// task has no V3 checkpoint, rather than falling back to V2 state. It is set
+	// only in v3-authoritative mode; every other mode leaves it false and reads
+	// the V2 base exactly as before.
+	V3Authoritative bool
 	// Workflow enforces the repository's active workflow configuration before
 	// anything is signed. A nil enforcer leaves every mutation exactly as it
 	// was, which is what a repository that never adopted workflows gets.
@@ -632,6 +637,16 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 	}
 	if stored != nil && stored.CompatibilityEventID != "" && current != nil && current.EventID != stored.CompatibilityEventID {
 		return nil, fmt.Errorf("local materializer state is stale relative to compatibility event %s", current.EventID)
+	}
+	// In v3-authoritative mode the V3 checkpoint is the sole read/write authority.
+	// A task that exists in V2 but has no V3 checkpoint must be refused rather
+	// than prepared against its V2 base -- otherwise a mutation would read and
+	// rewrite V2 state the mode is meant to have retired. Fail-closed and typed so
+	// a caller (and a later routing handler) can tell it apart from a not-found or
+	// a generic failure. A genuine create (no V2 record either) has no base to
+	// fall back to and is unaffected.
+	if l.V3Authoritative && stored == nil && current != nil && current.Issue != nil {
+		return nil, &V3AuthorityFallbackError{Resource: "task:" + id, Reason: "no_v3_checkpoint"}
 	}
 	var currentV3 protocol.TaskStateV3
 	expectedFrontierDigest := ""
@@ -1436,7 +1451,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	}
 	eventPublisher = observedPublisher{next: eventPublisher, observer: observer}
 	var materializerState MaterializerStateRepository
-	if opts.DualWrite.Enabled {
+	if opts.DualWrite.engaged() {
 		if reliablePublisher == nil {
 			return fmt.Errorf("dual-write requires reliable ordered publication")
 		}
@@ -1475,6 +1490,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		MaterializerState: materializerState, MaterializerConfig: opts.DualWrite.materializerConfig(), PolicyReferences: opts.DualWrite.PolicyReferences,
 		MigrationAuthorization: opts.DualWrite.MigrationAuthorization,
 		DependencyValidator:    dependencyValidator,
+		V3Authoritative:        opts.DualWrite.v3Authoritative(),
 	}
 	var ledger Ledger = relayLedger
 	if opts.ledger != nil {
@@ -1619,15 +1635,15 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		}
 	}
 	coordinator := opts.ClaimCoordinator
-	if coordinator == nil && !opts.DualWrite.Enabled {
+	if coordinator == nil && !opts.DualWrite.publishes() {
 		// Coordinated claiming derives every grant from V3 materializer state,
 		// and only dual-write opens that repository (see
 		// RelayLedger.PrepareClaimMutation). Recording the reason here turns a
 		// later "not configured" refusal into a sentence that names the
 		// setting an operator actually has to change.
-		handler.CoordinationUnavailable = "coordinated claiming requires dual-write materializer state; set ServeOptions.DualWrite.Enabled with a materializer-state path"
+		handler.CoordinationUnavailable = "coordinated claiming requires a publishing dual-write mode; set --mode=dual-write (or v3-authoritative) with a materializer-state path"
 	}
-	if coordinator == nil && opts.DualWrite.Enabled {
+	if coordinator == nil && opts.DualWrite.publishes() {
 		claimLedger, ok := ledger.(ClaimPreparingLedger)
 		if !ok {
 			return fmt.Errorf("dual-write ledger does not support coordinated claim preparation")
@@ -1758,7 +1774,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		}
 	}
 	var executor *MutationExecutor
-	if opts.DualWrite.Enabled {
+	if opts.DualWrite.publishes() {
 		if journal == nil {
 			return fmt.Errorf("dual-write requires command journal")
 		}
@@ -1772,7 +1788,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		}
 	}
 	processor := &commandProcessor{
-		journal: journal, handler: handler, executor: executor, signer: opts.Signer, contextSigner: contextSigner, relays: relays,
+		journal: journal, handler: handler, executor: executor, shadow: opts.DualWrite.shadow(), signer: opts.Signer, contextSigner: contextSigner, relays: relays,
 		unwrap: unwrap, wrap: wrap, publishWrapped: publishWrapped, publishPlain: publishPlain,
 		reportError: reportError, verify: verify, now: opts.now,
 		responseHook: observer.observeResponse, replayHook: observer.recordReplay, processHook: observer.recordProcessed,

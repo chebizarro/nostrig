@@ -227,20 +227,61 @@ The service publishes each relay attempt with a bounded timeout, exponential bac
 
 ## Dual-write migration and cutover
 
-Dual-write requires one persistent generation of `outbox.json`, `commands.json`,
-and `materializer-state.json`. Configure `--dual-write`,
-`--materializer-state-path`, frozen protocol/materializer versions, strict V2
-shadow checking, sorted migration capabilities, and one pinned
-`--v3-policy-reference` per served repository. Startup fails closed if any path,
-version, capability, or policy reference is invalid.
+The runtime authority is selected at serve time with `--mode` (env
+`MANIFEST_MODE`). It takes one of four ordered stages:
 
-Promote through **shadow mode → dual-write → V3-authoritative**. Before each
-promotion take a cold backup and require `manifest outbox status` to show no
-recoverable command, workflow error, DLQ entry, or retained bundle. After V3
-operation quorum, rollback may not discard that operation or acknowledge a
-V2-only result: stop writers and complete/reconcile the same immutable bundle.
-Once V3 is authoritative, rollback restores an exact V3 checkpoint/replay basis,
-replays accepted operations, and regenerates V2; it never restores V2 alone.
+| `--mode` | V3 prepared? | V3 published? | Client read/write authority |
+|---|---|---|---|
+| `legacy` (default) | no | no | V2 only (pre-cutover) |
+| `shadow` | yes | no | V2; V3 prepared and compared, nothing published |
+| `dual-write` | yes | yes | V2 compatibility; every ACK proves the V3/V2 bundle |
+| `v3-authoritative` | yes | yes | V3 checkpoints; kind-30900 still published for old clients |
+
+`--dual-write` is a **deprecated alias** for `--mode=dual-write` and prints a
+removal notice; set `--mode` or `--dual-write`, never both. The default is
+`legacy`, so an unconfigured upgrade changes nothing.
+
+Any engaged mode (`shadow`, `dual-write`, `v3-authoritative`) needs
+`--materializer-state-path`, frozen protocol/materializer versions, sorted
+migration capabilities, and one pinned `--v3-policy-reference` per served
+repository. The publishing modes (`dual-write`, `v3-authoritative`) additionally
+need one persistent generation of `outbox.json` and `commands.json`. Startup
+fails closed if any required path, version, capability, or policy reference is
+invalid for the selected mode.
+
+**Move one stage at a time.** A fleet promotes `legacy → shadow → dual-write →
+v3-authoritative` and rolls back along the same line, one adjacent step per
+restart. Pass `--from-mode <last-served-mode>` (env `MANIFEST_FROM_MODE`) on the
+next boot; startup refuses a non-adjacent jump (for example `legacy` straight to
+`v3-authoritative`) so no observation window is skipped. The three durable state
+files are preserved verbatim across a mode change, which is what makes each
+adjacent step lossless.
+
+Before each promotion take a cold backup and require `manifest outbox status` to
+show no recoverable command, workflow error, DLQ entry, or retained bundle.
+Per-stage moves and their rollbacks:
+
+- **legacy → shadow** / **shadow → legacy.** Shadow prepares each mutation and
+  asserts strict V2/V3 equivalence but publishes nothing and mutates no
+  authoritative state; a mismatch surfaces as a command error to observe.
+  Rollback is simply restarting in `legacy` (disable the canary) -- V2 is
+  untouched.
+- **shadow → dual-write** / **dual-write → shadow.** Enable the durable outbox
+  and command journal. Before any V3 operation quorum, rollback is: stop, restore
+  the three files from one backup, restart in `shadow` (or `legacy`). After an
+  operation has reached quorum, rollback may **not** discard it or acknowledge a
+  V2-only result -- stop writers and complete/reconcile the same immutable bundle
+  until all journals are `complete` and bundles released.
+- **dual-write → v3-authoritative** / **v3-authoritative → dual-write.** Promote
+  only after a clean observation window (no shadow mismatch, reconciliation stop,
+  unexplained DLQ entry, unreleased completed bundle, or V2 projection
+  discrepancy). In `v3-authoritative` a mutation against a task that has no V3
+  checkpoint is refused fail-closed rather than falling back to its V2 base.
+  Rollback to `dual-write` is a controlled cutback to the last verified V3
+  checkpoint and exact replay basis, then replay of accepted operations and
+  regeneration of V2; it never restores V2 alone. Read-only task queries remain
+  V2-backed for now (tracked as the read half of the cutover), so keep old-client
+  support enabled.
 
 The complete gate, rollback matrix, canary list, and evidence checklist are in
 [the dual-write runtime contract](./designs/dual-write-runtime-contract.md).
