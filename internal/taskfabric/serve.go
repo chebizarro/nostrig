@@ -28,6 +28,7 @@ import (
 type ClaimCoordinatorService interface {
 	PrepareClaim(context.Context, ClaimCommand) (*ClaimPlan, error)
 	PrepareRelease(context.Context, ReleaseCommand) (*ClaimPlan, error)
+	PrepareAssign(context.Context, AssignCommand) (*ClaimPlan, error)
 }
 
 type Handler struct {
@@ -511,6 +512,17 @@ func (h *Handler) dispatch(ctx context.Context, ev *gonostr.Event, method string
 		id, assignee := strings.TrimPrefix(stringParam(p, "task_id"), "task:"), stringParam(p, "assignee")
 		if assignee == "" {
 			return nil, fmt.Errorf("assignee is required")
+		}
+		// A configured coordinator records the assignment as a soft grant plus the
+		// execution-attempt operations in one bundle. With no coordinator the
+		// handler falls back to the legacy ledger path below, so a fixture that
+		// leaves h.Coordinator nil records dispatch on the issue and never panics.
+		if h.Coordinator != nil {
+			plan, err := h.prepareAssignPlan(ctx, ev, descriptor, p, caller)
+			if err != nil {
+				return nil, err
+			}
+			return h.claimResult(ctx, plan, stringParam(p, "repo_addr"), "", now)
 		}
 		base, err := requireBaseParam(p)
 		if err != nil {
@@ -1197,6 +1209,61 @@ func (h *Handler) prepareClaimPlan(ctx context.Context, event *gonostr.Event, de
 		command.TaskID = stringParam(params, "task_id")
 	}
 	return h.Coordinator.PrepareClaim(ctx, command)
+}
+
+// prepareAssignPlan routes task/assign through the soft-grant coordinator while
+// preserving the recordDispatch contract: the returned plan's bundle carries the
+// soft grant and the execution-attempt/agent-session operations in one bundle.
+// Callers guard on h.Coordinator != nil and fall back to the ledger path when it
+// is absent, so an uncoordinated handler never reaches here.
+func (h *Handler) prepareAssignPlan(ctx context.Context, event *gonostr.Event, descriptor MethodDescriptor, params map[string]any, caller string) (*ClaimPlan, error) {
+	if h == nil || h.Coordinator == nil {
+		return nil, fmt.Errorf("assign coordinator is not configured%s", h.coordinationUnavailableSuffix())
+	}
+	if event == nil {
+		return nil, fmt.Errorf("assign command event is required")
+	}
+	if _, err := requireBaseParam(params); err != nil {
+		return nil, err
+	}
+	assignee := stringParam(params, "assignee")
+	if assignee == "" {
+		return nil, fmt.Errorf("assignee is required")
+	}
+	repository, _, err := h.resolveAuthorizationRepo(ctx, descriptor.Name, params)
+	if err != nil {
+		return nil, err
+	}
+	// Assigning to oneself resolves to the caller's worker identity, exactly as
+	// the claim path derives the worker for the same pubkey.
+	if strings.EqualFold(strings.TrimSpace(assignee), strings.TrimSpace(caller)) {
+		assignee = h.workerIdentity(caller)
+	}
+	leaseDuration := time.Duration(0)
+	if value, present := params["lease_seconds"]; present && value != nil {
+		leaseValue := strings.TrimSpace(fmt.Sprint(value))
+		if leaseValue != "" {
+			seconds, parseErr := strconv.Atoi(leaseValue)
+			if parseErr != nil || seconds < 1 || seconds > 3600 {
+				return nil, fmt.Errorf("lease_seconds must be between 1 and 3600")
+			}
+			leaseDuration = time.Duration(seconds) * time.Second
+		}
+	}
+	attemptID := stringParam(params, "execution_attempt_id")
+	if attemptID == "" {
+		attemptID = "attempt:" + event.ID.Hex()
+	}
+	return h.Coordinator.PrepareAssign(ctx, AssignCommand{
+		Repository: repository, TaskID: stringParam(params, "task_id"), Assignee: assignee,
+		LeaseSeconds: leaseDuration, CommandEventID: event.ID.Hex(), CallerPubKey: caller,
+		BaseEventID: stringParam(params, "base_event_id"), ProjectV2Lifecycle: false,
+		Dispatch: &AssignDispatch{
+			AttemptID: attemptID,
+			SessionID: stringParam(params, "agent_session_id"),
+			Branch:    stringParam(params, "branch"),
+		},
+	})
 }
 
 func (h *Handler) claimResult(ctx context.Context, plan *ClaimPlan, requestedRepository, requestedQueue string, now time.Time) (map[string]any, error) {

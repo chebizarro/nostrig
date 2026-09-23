@@ -52,6 +52,10 @@ type RepositoryCoordinationPolicy struct {
 	EpochPolicy         CoordinationEpochPolicy `json:"epoch_policy,omitempty"`
 	DefaultLeaseSeconds int64                   `json:"default_lease_seconds"`
 	MaxLeaseSeconds     int64                   `json:"max_lease_seconds"`
+	// DefaultAssignLeaseSeconds is the soft-grant lease window applied to a
+	// task/assign that names no explicit lease_seconds. Zero means fall back to
+	// DefaultLeaseSeconds, so a policy that never opines on assigns is unchanged.
+	DefaultAssignLeaseSeconds int64 `json:"default_assign_lease_seconds,omitempty"`
 }
 
 // EpochAuthority returns the single signer that owns this policy's coordination
@@ -233,6 +237,12 @@ func ValidateRepositoryPolicy(policy RepositoryPolicy) error {
 	}
 	if policy.Coordination.DefaultLeaseSeconds > policy.Coordination.MaxLeaseSeconds {
 		return fmt.Errorf("repository policy default_lease_seconds exceeds max_lease_seconds")
+	}
+	if policy.Coordination.DefaultAssignLeaseSeconds < 0 {
+		return fmt.Errorf("repository policy default_assign_lease_seconds must not be negative")
+	}
+	if policy.Coordination.DefaultAssignLeaseSeconds > policy.Coordination.MaxLeaseSeconds {
+		return fmt.Errorf("repository policy default_assign_lease_seconds exceeds max_lease_seconds")
 	}
 	if !policy.WorkflowMode.Valid() {
 		return fmt.Errorf("unknown repository policy workflow_mode %q", policy.WorkflowMode)

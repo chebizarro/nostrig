@@ -587,6 +587,7 @@ func newTaskCreateCmd() *cobra.Command {
 
 func newTaskAssignCmd() *cobra.Command {
 	var taskID, assignee, baseEventID, executionAttemptID, agentSessionID, branch string
+	var leaseSeconds int
 	opts := defaultMutationOptions()
 	cmd := &cobra.Command{Use: "assign", Short: "Assign a task at an exact revision", RunE: func(cmd *cobra.Command, args []string) error {
 		if err := requireTaskRevision(cmd, taskID, baseEventID); err != nil {
@@ -595,7 +596,13 @@ func newTaskAssignCmd() *cobra.Command {
 		if strings.TrimSpace(assignee) == "" {
 			return exitError(exitUsage, fmt.Errorf("--assignee is required"))
 		}
+		if leaseSeconds < 0 || leaseSeconds > 3600 {
+			return exitError(exitUsage, fmt.Errorf("--lease-seconds must be between 0 and 3600"))
+		}
 		params := map[string]any{"task_id": taskID, "assignee": assignee, "base_event_id": baseEventID}
+		if leaseSeconds > 0 {
+			params["lease_seconds"] = leaseSeconds
+		}
 		for key, value := range map[string]string{"execution_attempt_id": executionAttemptID, "agent_session_id": agentSessionID, "branch": branch} {
 			if strings.TrimSpace(value) != "" {
 				params[key] = strings.TrimSpace(value)
@@ -609,6 +616,7 @@ func newTaskAssignCmd() *cobra.Command {
 	}}
 	addTaskRevisionFlags(cmd, &taskID, &baseEventID)
 	cmd.Flags().StringVar(&assignee, "assignee", "", "Assignee identity (required)")
+	cmd.Flags().IntVar(&leaseSeconds, "lease-seconds", 0, "Soft-grant lease window in seconds (1-3600); 0 uses the repository default_assign_lease_seconds")
 	addDispatchFlags(cmd, &executionAttemptID, &agentSessionID, &branch)
 	addMutationFlags(cmd, &opts)
 	return cmd

@@ -64,6 +64,19 @@ type AssignCommand struct {
 	CallerPubKey       string
 	BaseEventID        string
 	ProjectV2Lifecycle bool
+	// Dispatch carries task/assign's execution-attempt contract into the same
+	// bundle as the soft grant. Nil records no attempt; the handler populates it
+	// so assign keeps recording agent_session_id/execution_attempt_id/branch.
+	Dispatch *AssignDispatch
+}
+
+// AssignDispatch is the recordDispatch contract expressed for the coordinator:
+// the soft-grant bundle also opens (and, on reassignment, supersedes prior)
+// execution attempts and agent sessions as durable operations.
+type AssignDispatch struct {
+	AttemptID string
+	SessionID string
+	Branch    string
 }
 
 type ReleaseCommand struct {
@@ -84,6 +97,7 @@ type ClaimPlan struct {
 	Mode               protocol.CoordinationMode `json:"mode"`
 	Confirmed          bool                      `json:"confirmed"`
 	ClaimStatus        string                    `json:"claim_status"`
+	Soft               bool                      `json:"soft,omitempty"` // advisory assign-set grant; a hard claim promotes it
 	Worker             string                    `json:"worker"`
 	TaskID             string                    `json:"task_id"`
 	LeaseID            string                    `json:"lease_id,omitempty"`
@@ -174,10 +188,20 @@ func (c *ClaimCoordinator) PrepareClaim(ctx context.Context, command ClaimComman
 					ExpiresAt: pending.LeaseExpiresAt.UTC().Format(time.RFC3339Nano),
 				}
 			}
-			unchanged := &MutationBundle{BundleID: resources.PendingBundleID, Repository: command.Repository, TaskID: resources.Task.Issue.Id, Unchanged: true}
-			plan = cloneClaimPlan(pending)
-			plan.ClaimStatus = ClaimStatusExisting
-			return ClaimMutationResult{Bundle: unchanged}, nil
+			// A soft (assign-set) pending grant held by this same worker promotes to
+			// a hard grant, but only once the soft grant is durably visible as the
+			// active grant: until then there is nothing to release, so re-planning
+			// would emit a second grant and strand assignee_soft. A hard pending, or
+			// a soft one not yet durable, short-circuits as the existing claim.
+			softPromotable := pending.Soft && resources.ActiveGrant != nil &&
+				resources.ActiveGrant.ActiveAt(now) && resources.ActiveGrant.Soft &&
+				resources.ActiveGrant.Worker == worker
+			if !softPromotable {
+				unchanged := &MutationBundle{BundleID: resources.PendingBundleID, Repository: command.Repository, TaskID: resources.Task.Issue.Id, Unchanged: true}
+				plan = cloneClaimPlan(pending)
+				plan.ClaimStatus = ClaimStatusExisting
+				return ClaimMutationResult{Bundle: unchanged}, nil
+			}
 		}
 		if resources.ActiveGrant != nil && resources.ActiveGrant.ActiveAt(now) {
 			if resources.ActiveGrant.Worker != worker {
@@ -341,7 +365,13 @@ func (c *ClaimCoordinator) PrepareAssign(ctx context.Context, command AssignComm
 	if err != nil {
 		return nil, err
 	}
-	duration, err := claimDuration(command.LeaseSeconds, resolved.Policy)
+	// An assign that names no lease window falls to the policy's assign default
+	// when one is set, otherwise to the shared claim default via claimDuration.
+	requestedLease := command.LeaseSeconds
+	if requestedLease == 0 && resolved.Policy.Coordination.DefaultAssignLeaseSeconds > 0 {
+		requestedLease = time.Duration(resolved.Policy.Coordination.DefaultAssignLeaseSeconds) * time.Second
+	}
+	duration, err := claimDuration(requestedLease, resolved.Policy)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +392,7 @@ func (c *ClaimCoordinator) PrepareAssign(ctx context.Context, command AssignComm
 				ExpiresAt: resources.ActiveGrant.ExpiresAt.UTC().Format(time.RFC3339Nano),
 			}
 		}
-		assignBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, command.Assignee, duration, now, command.ProjectV2Lifecycle, claimMode{soft: true})
+		assignBundle, metadata, err := c.planClaimOperations(ctx, resources, resolved, command.Assignee, duration, now, command.ProjectV2Lifecycle, claimMode{soft: true, dispatch: command.Dispatch})
 		if err != nil {
 			return ClaimMutationResult{}, err
 		}
@@ -390,6 +420,9 @@ type claimMode struct {
 	releaseOnly    bool
 	releaseLeaseID string
 	soft           bool
+	// dispatch, when set on a soft assign, records the execution attempt (and
+	// supersedes prior ones) as operations inside the same claim bundle.
+	dispatch *AssignDispatch
 }
 
 func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources ClaimResources, resolved coordination.ResolvedPolicy, worker string, duration time.Duration, now time.Time, projectV2Lifecycle bool, mode claimMode) (*MutationBundle, *ClaimPlan, error) {
@@ -460,7 +493,7 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 			return nil, nil, err
 		}
 	}
-	plan := &ClaimPlan{Policy: policy, Mode: resolved.Policy.Coordination.Mode, Worker: worker, TaskID: resources.Task.Issue.Id}
+	plan := &ClaimPlan{Policy: policy, Mode: resolved.Policy.Coordination.Mode, Worker: worker, TaskID: resources.Task.Issue.Id, Soft: mode.soft}
 	if mode.releaseOnly {
 		plan.ClaimStatus = ClaimStatusReleased
 		plan.LeaseID = mode.releaseLeaseID
@@ -525,10 +558,116 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 			}
 		}
 	}
+	if mode.soft && mode.dispatch != nil {
+		// The fold already carries request+grant; snapshotting here reads the
+		// pre-dispatch attempt/session state (which those operations do not touch)
+		// from the authoritative checkpoint rather than the stale ledger issue.
+		pre, err := fold.Snapshot()
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := appendAssignDispatch(pre.Task.ExecutionAttempts, pre.Task.AgentSessions, worker, *mode.dispatch, appendOperation, baseOperation); err != nil {
+			return nil, nil, err
+		}
+	}
 	if err := finalizeClaimBundle(ctx, c.options.Signer, authorizer, resolved, fold, bundle, at); err != nil {
 		return nil, nil, err
 	}
 	return bundle, plan, nil
+}
+
+// appendAssignDispatch transcribes recordDispatch's execution-attempt/session
+// contract into signed operations on the assign bundle. It reads the pre-mutation
+// issue (the current durable state, before this bundle's operations) to decide
+// which prior attempts to supersede, exactly as recordDispatch does over the same
+// beadspb.Issue, so the projected V2 attempt/session shape matches the legacy path.
+func appendAssignDispatch(attempts []protocol.TaskExecution, sessions []protocol.TaskAgentSession, worker string, dispatch AssignDispatch, appendOperation func(protocol.Operation) (*gonostr.Event, error), baseOperation func(protocol.OperationName, any) protocol.Operation) error {
+	attemptID := strings.TrimSpace(dispatch.AttemptID)
+	if attemptID == "" {
+		return fmt.Errorf("assign dispatch requires an execution attempt id")
+	}
+	for _, attempt := range attempts {
+		if attempt.ID != attemptID {
+			continue
+		}
+		if attempt.Agent != worker || attempt.AgentSession != dispatch.SessionID || attempt.Branch != dispatch.Branch {
+			return fmt.Errorf("execution attempt %s already exists with different dispatch data", attemptID)
+		}
+		if isTerminalAttemptStatus(attempt.Status) {
+			return fmt.Errorf("execution attempt %s is already terminal", attemptID)
+		}
+		// This exact dispatch is already recorded and live: an idempotent replay
+		// that records nothing further and supersedes nothing, matching
+		// recordDispatch's early return. Any other non-terminal status is an assign
+		// onto an already-acknowledged attempt and is refused.
+		if attempt.Status == "dispatched" {
+			return nil
+		}
+		return fmt.Errorf("execution attempt %s cannot transition from %s to dispatched", attemptID, attempt.Status)
+	}
+	cancelledSessions := map[string]bool{}
+	for _, attempt := range attempts {
+		if attempt.ID == attemptID || isTerminalAttemptStatus(attempt.Status) {
+			continue
+		}
+		if _, err := appendOperation(baseOperation(protocol.OpExecutionEnd, materializer.ExecutionPayload{
+			ID: attempt.ID, Status: executionAttemptStatusSuperseded, StatusReason: executionAttemptSupersededByPrefix + attemptID,
+		})); err != nil {
+			return err
+		}
+		if attempt.AgentSession == "" || attempt.AgentSession == dispatch.SessionID {
+			continue
+		}
+		for _, session := range sessions {
+			if session.ID != attempt.AgentSession || isTerminalSessionStatus(session.Status) || cancelledSessions[session.ID] {
+				continue
+			}
+			if _, err := appendOperation(baseOperation(protocol.OpSessionEnd, materializer.AgentSessionPayload{
+				ID: session.ID, Status: "cancelled",
+			})); err != nil {
+				return err
+			}
+			cancelledSessions[session.ID] = true
+		}
+	}
+	// A session left active by nobody this dispatch superseded blocks the assign,
+	// the same fail-closed guard recordDispatch applies after supersession.
+	for _, session := range sessions {
+		if isTerminalSessionStatus(session.Status) || cancelledSessions[session.ID] {
+			continue
+		}
+		if session.ID != dispatch.SessionID {
+			return fmt.Errorf("agent session %s is still active", session.ID)
+		}
+	}
+	if dispatch.SessionID != "" {
+		emitSession := true
+		for _, session := range sessions {
+			if session.ID != dispatch.SessionID {
+				continue
+			}
+			if isTerminalSessionStatus(session.Status) {
+				return fmt.Errorf("agent session %s is already terminal", dispatch.SessionID)
+			}
+			if session.Agent != worker {
+				return fmt.Errorf("agent session %s belongs to another agent", dispatch.SessionID)
+			}
+			emitSession = false
+		}
+		if emitSession {
+			if _, err := appendOperation(baseOperation(protocol.OpSessionStart, materializer.AgentSessionPayload{
+				ID: dispatch.SessionID, Agent: worker,
+			})); err != nil {
+				return err
+			}
+		}
+	}
+	if _, err := appendOperation(baseOperation(protocol.OpExecutionStart, materializer.ExecutionPayload{
+		ID: attemptID, Agent: worker, AgentSession: dispatch.SessionID, Status: "dispatched", Branch: dispatch.Branch,
+	})); err != nil {
+		return err
+	}
+	return nil
 }
 
 func finalizeClaimBundle(ctx context.Context, signer nip34.Signer, authorizer *coordination.PolicyAuthorizer, resolved coordination.ResolvedPolicy, fold *materializer.TaskMaterializer, bundle *MutationBundle, at time.Time) error {

@@ -137,6 +137,7 @@ export interface TaskStateV3 {
   updated_at?: number
   started_at?: number
   claimed_at?: number
+  assignee_soft?: boolean
   blocked_at?: number
   reviewed_at?: number
   closed_at?: number
@@ -365,6 +366,7 @@ export function encodeTaskState(state: TaskStateV3): JsonObject {
     updated_at: num(state.updated_at),
     started_at: num(state.started_at),
     claimed_at: num(state.claimed_at),
+    assignee_soft: flag(state.assignee_soft),
     blocked_at: num(state.blocked_at),
     reviewed_at: num(state.reviewed_at),
     closed_at: num(state.closed_at),
