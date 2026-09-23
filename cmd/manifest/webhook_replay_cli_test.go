@@ -268,3 +268,27 @@ func TestWebhookReplayListJSONEnvelope(t *testing.T) {
 		t.Fatalf("entry = %+v", entry)
 	}
 }
+
+// TestParseWebhookReplaySinceRejectsUnfilteredSweep pins the guard added after
+// an adversarial review found `replay --since 0` and `--since 1970-01-01T00:00:00Z`
+// slipped past the "requires a filter" gate: both parse as valid `--since`
+// values, but both select every dead-letter row and are therefore a de facto
+// unfiltered sweep -- which `--all` exists to force operators to make explicit.
+func TestParseWebhookReplaySinceRejectsUnfilteredSweep(t *testing.T) {
+	for _, raw := range []string{
+		"0",
+		"1970-01-01T00:00:00Z",
+	} {
+		if _, err := parseWebhookReplaySince(raw); err == nil {
+			t.Errorf("parseWebhookReplaySince(%q) = nil, want an error naming --all", raw)
+		}
+	}
+	for _, raw := range []string{
+		"1",
+		"2026-09-01T00:00:00Z",
+	} {
+		if _, err := parseWebhookReplaySince(raw); err != nil {
+			t.Errorf("parseWebhookReplaySince(%q) = %v, want nil (legitimate since)", raw, err)
+		}
+	}
+}

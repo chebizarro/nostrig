@@ -292,11 +292,22 @@ func parseWebhookReplaySince(raw string) (int64, error) {
 		if seconds < 0 {
 			return 0, fmt.Errorf("--since must not be negative")
 		}
+		if seconds == 0 {
+			// --since 0 (or 1970-01-01T00:00:00Z) selects every dead letter,
+			// which is what --all exists to force operators to make explicit.
+			// Requiring an actual instant here keeps the "unfiltered sweep is
+			// a deliberate flag" guarantee that the id/filter parse enforces
+			// for --since as a category.
+			return 0, fmt.Errorf("--since 0 selects the whole queue; use --all for an unfiltered sweep")
+		}
 		return seconds, nil
 	}
 	instant, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		return 0, fmt.Errorf("--since must be RFC3339 or unix seconds: %q", raw)
+	}
+	if instant.UTC().Unix() <= 0 {
+		return 0, fmt.Errorf("--since %q selects the whole queue; use --all for an unfiltered sweep", raw)
 	}
 	return instant.UTC().Unix(), nil
 }
