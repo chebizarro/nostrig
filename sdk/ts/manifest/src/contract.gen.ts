@@ -10,7 +10,7 @@
 // contract the coordinator no longer serves.
 
 /** The published v1 schema identity this SDK was generated against. */
-export const CONTRACT_SCHEMA_ID = "32f38ee0bfec014ab07071ae2d90eea7bb04b93442eb4e1bc5a46e6e4d2ad1df"
+export const CONTRACT_SCHEMA_ID = "55b58195b51e03f33ce16c2fd4d15be6df277a376460927cdb79886f4624034d"
 
 /** Names the published contract generation. */
 export const CONTRACT_VERSION = "manifest.api.schema-contract.v1"
@@ -1221,7 +1221,7 @@ export const METHOD_INFO: Readonly<Record<string, MethodInfo>> = {
     read: false,
     allowedRoles: ["dispatcher", "integration-bot"],
     requiredParams: ["assignee", "base_event_id", "task_id"],
-    optionalParams: ["agent_session_id", "branch", "execution_attempt_id", "repo_addr"],
+    optionalParams: ["agent_session_id", "branch", "execution_attempt_id", "lease_seconds", "repo_addr"],
     scopeProfiles: ["task:write"],
     graphqlFields: [],
   },

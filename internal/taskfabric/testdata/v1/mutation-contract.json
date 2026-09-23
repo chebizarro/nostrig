@@ -1351,6 +1351,7 @@
       ],
       "optional": [
         "repo_addr",
+        "lease_seconds",
         "execution_attempt_id",
         "agent_session_id",
         "branch"
