@@ -469,3 +469,50 @@ record, re-litigation produces the same answer): nostrig-ku96, nostrig-0vtx.
 The de-slop is done. Remaining 13 backlog items are: design decisions,
 external ops, correction-memo protocol features, and the three new LOW P4
 follow-ups filed during this review.
+
+---
+
+# Round 7 — the four design decisions
+
+Same isolation model: worktree per agent, no push, no rebase onto master, no
+regenerating API contract artifacts.
+
+**File-collision heads-up.** Items B and D both may touch
+`docs/designs/nostrig-linear-beads-replacement-plan.md`, but different sections
+(B owns plan section 11 / integrations; D owns any multi-region section
+wherever it lives). If both need the same file, whichever finishes first wins
+the merge and the other rebases their section. Same rule for
+`docs/acceptance/phase3-replacement-*.md`. Items A and B may both touch
+`cmd/manifest/`; A adds a serve-time mode flag to `cmd/manifest/main.go`
+territory, B adds a new `cmd/manifest/webhook_replay_cli.go` — different files.
+
+- [ ] **A — dual-write cutover implementation** (nostrig-6xq9 P1) —
+      `internal/taskfabric/`, `internal/materializer/`, `cmd/manifest/main.go`
+      + serve-time flag, `docs/deployment.md`,
+      `docs/designs/dual-write-runtime-contract.md`
+- [ ] **B — adapter-SDK-only boundary + outbound webhook replay** (nostrig-m58j P3)
+      docs: `nostrig-linear-beads-replacement-plan.md` section 11,
+      `docs/acceptance/phase3-replacement-inventory.md`,
+      `docs/designs/integration-adapter-sdk.md`
+      code: `internal/notificationworker/`, `cmd/manifest/webhook_replay_cli.go`
+- [ ] **C — accessibility baseline document + route-coverage rule** (nostrig-7a3f P3)
+      new `docs/product/accessibility-baseline.md` (or wherever product docs
+      live), `web/e2e/accessibility.spec.ts`, `web/src/test/a11y.ts`,
+      route discovery in `web/`
+- [ ] **D — multi-region-by-fork decision** (nostrig-ntu1 P4) —
+      `docs/designs/nostrig-linear-beads-replacement-plan.md`
+      (multi-region sections), `docs/acceptance/phase3-replacement-acceptance.md`,
+      `docs/designs/indexer-resilience.md`, and a light code scrub for any
+      speculative `multi-region`/`MultiRegion`/`multiregion` references
+
+Approved product decisions from this session (do NOT re-litigate):
+- 6xq9: complete the cutover; the design contract at
+  `docs/designs/dual-write-runtime-contract.md` is authoritative.
+- m58j: adapter-SDK-only boundary. Sentry / Zendesk-Intercom-Front /
+  two-way Jira sync are declared out of scope. Outbound webhook **replay** is
+  the one carve-out that ships as a command.
+- 7a3f: WCAG **AA**; **owner-facing route subset**; agent chooses the
+  route-coverage rule.
+- ntu1: multi-region is by **fork** (separate deployment, separate coordination
+  epoch, separate signer, no cross-deployment authority). Merge-rule and
+  elective-failover models are declined.
