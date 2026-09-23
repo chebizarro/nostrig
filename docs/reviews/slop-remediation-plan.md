@@ -486,16 +486,16 @@ the merge and the other rebases their section. Same rule for
 `cmd/manifest/`; A adds a serve-time mode flag to `cmd/manifest/main.go`
 territory, B adds a new `cmd/manifest/webhook_replay_cli.go` — different files.
 
-- [ ] **A — dual-write cutover implementation** (nostrig-6xq9 P1) —
+- [x] **A — dual-write cutover implementation** (nostrig-6xq9 P1) --
       `internal/taskfabric/`, `internal/materializer/`, `cmd/manifest/main.go`
       + serve-time flag, `docs/deployment.md`,
       `docs/designs/dual-write-runtime-contract.md`
-- [ ] **B — adapter-SDK-only boundary + outbound webhook replay** (nostrig-m58j P3)
+- [x] **B — adapter-SDK-only boundary + outbound webhook replay** (nostrig-m58j P3)
       docs: `nostrig-linear-beads-replacement-plan.md` section 11,
       `docs/acceptance/phase3-replacement-inventory.md`,
       `docs/designs/integration-adapter-sdk.md`
       code: `internal/notificationworker/`, `cmd/manifest/webhook_replay_cli.go`
-- [ ] **C — accessibility baseline document + route-coverage rule** (nostrig-7a3f P3)
+- [x] **C — accessibility baseline document + route-coverage rule** (nostrig-7a3f P3)
       new `docs/product/accessibility-baseline.md` (or wherever product docs
       live), `web/e2e/accessibility.spec.ts`, `web/src/test/a11y.ts`,
       route discovery in `web/`
@@ -516,3 +516,31 @@ Approved product decisions from this session (do NOT re-litigate):
 - ntu1: multi-region is by **fork** (separate deployment, separate coordination
   epoch, separate signer, no cross-deployment authority). Merge-rule and
   elective-failover models are declined.
+
+## Round 7 outcome
+
+Four agents in isolated worktrees, one adjacent-row doc conflict resolved by
+keeping both non-overlapping edits, one adversarial reviewer -- SHIP with one
+LOW finding (unfiltered-sweep guard bypass via `--since 0`) fixed inline
+before push. Whole tree green: go build, make vet (untagged + tagged), go
+test ./... with MANIFEST_CONVERGENCE_BROWSER=skip, make nostr-fork-verify,
+make web-check (typecheck, 1304 unit tests, 31/31 e2e), and contract-artifact
+regeneration produces no drift.
+
+Two agents surfaced worthwhile scoping questions I had to answer:
+- A found the brief was wrong about the current default (V2-only, not
+  dual-write), which would have silently flipped production. Answered with
+  a four-valued mode and legacy as default.
+- A asked whether v3-authoritative reads should be re-routed this session or
+  guarded. Answered with the smaller correct increment (typed fail-closed
+  guard now, file any structurally-unsatisfiable read as a follow-up).
+
+Cutover-related follow-ups filed by the agents: nostrig-ygif (re-route
+read-only task queries off V2 onto V3 checkpoints, the "later" side of the
+guard decision), nostrig-xp55 (shadow claim certification -- contract silent
+on side-effect-safety of shadow claim preparation).
+
+Backlog: 16 -> 12 open. What remains is external ops (grasp), correction-memo
+protocol features (7 items), and the three LOW P4 hardening follow-ups
+carried from earlier rounds plus ygif and xp55 filed this round. All
+executable slop is complete; all four contested design decisions are landed.
