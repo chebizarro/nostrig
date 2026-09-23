@@ -417,3 +417,28 @@ SupportedNIPs incompatibility (needs fork-patch registration), the twice-
 declined PrepareIntent registry-drive, and the twice-declined
 ValidateNotificationPrefsCoordinator generation sharing. The mechanical de-
 slopping is done.
+
+---
+
+# Round 6 — code-only remainder
+
+Closed with won't-fix rather than dispatched (declined on merit, well-argued
+rationale on record, re-litigating produces the same answer): nostrig-ku96,
+nostrig-0vtx.
+
+Executable tail — three code-only items with no product decision required.
+Same isolation model: worktree per agent, no push, no rebase onto master, no
+regenerating API contract artifacts.
+
+- [ ] **A — task/assign soft-grant integration completion** (nostrig-kpvi P3)
+      `internal/taskfabric/`, `internal/coordination/`,
+      `internal/protocol/`, `cmd/manifest/`, `sdk/go/manifest/`,
+      `web/src/domain/protocol/`
+- [ ] **B — fork compile incompat** (nostrig-va4y P4)
+      `third_party/fiatjaf.com/nostr/khatru/` via a registered patch in
+      `scripts/verify-nostr-fork.sh`
+- [ ] **C — production-mode rule test ast blind spots** (nostrig-ijoz P4)
+      `internal/envutil/env_test.go`
+
+After this round the remaining backlog is design decisions, external ops, and
+correction-memo protocol features — none of which is slop cleanup.
