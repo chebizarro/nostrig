@@ -2470,7 +2470,7 @@
       "state": "PARTIAL",
       "partial_scope": {
         "declared_limits": [
-          "Multi-region coordinator replication is deferred (nostrig-ntu1) because who wins when two regions diverge is a signed coordination-authority question, not an infrastructure one."
+          "Active-active multi-region replication is declined by design: multi-region is by fork (nostrig-ntu1, Fork-Per-Region) — a second region is a separate deployment with its own coordination epoch and signer, so no epoch spans two forks and there is no cross-region authority. See docs/designs/multi-region-fork-model.md."
         ]
       },
       "deferral_beads": [

@@ -203,32 +203,33 @@ What a rebuild still holds is its largest single entity plus the inputs no
 per-entity fold consumes, and `RebuildResult.PeakEntityInputs` reports it. That
 is a real residual bound, stated rather than rounded down to "streaming".
 
-## 5. Multi-region replication is DEFERRED
+## 5. Multi-region is by fork (Fork-Per-Region)
 
-Nothing in this workstream ships under a "multi-region" banner, and nothing
-should until a question is answered that is **not an infrastructure question**:
+Nothing in this workstream ships under a "multi-region replication" banner,
+because there is no such thing to build. The decision (nostrig-ntu1, recorded in
+full in [multi-region-fork-model.md](multi-region-fork-model.md)) is
+**Fork-Per-Region**: a second region is a second deployment, not a replica.
+
+The question a replication design would have had to answer —
 
 > When two regions diverge, who wins?
 
-That is a coordination-authority decision, and in this system authority is signed
-policy. The repository policy already names a single coordination epoch authority
-and fails closed (`ErrCoordinationEpochUnsafe`) unless exactly one signer owns
-it. A second region that could accept writes during a partition would either need
-its own epoch authority — which is a fork, and the policy exists to make forks
-impossible — or a signed rule for merging two authorities, which does not exist
-and would be a protocol change, not a deployment one.
+— is a coordination-authority decision, and in this system authority is signed
+policy. The repository policy names a single coordination epoch authority and
+fails closed (`ErrCoordinationEpochUnsafe`) unless exactly one signer owns it.
+Fork-Per-Region answers the question by never letting divergence arise under one
+authority: **each fork owns its own epoch, its own signer, and its own signed
+policy root, and no epoch spans two forks.** A second write-accepting region would
+otherwise need either a signed rule for merging two authorities (which does not
+exist and would be a protocol change, not a deployment one) or an elective epoch
+handover (which briefly leaves two claimants to one epoch, exactly what the
+fail-closed check refuses). Both are declined; see the decision record.
 
-So the honest sequence is: decide the authority model first, express it in signed
-policy, then build replication to match. Building replication first would bake an
-answer to the authority question into infrastructure, where no verifier could
-check it.
-
-What is safe today and already true: relays are the replication mechanism.
-Multiple regions can each run a coordinator against the same team-selected relay
-set, each with its own local index, and item 1's backup/restore plus item 2's
-multi-relay discipline mean any of them can be reconstructed from relays and
-archives. What is not safe is two regions independently *accepting writes* under
-divergent authority.
-
-Filed as a follow-up requiring the coordination-authority decision before any
-implementation.
+What is safe today and already true: relays are shared transport, not shared
+authority. Two forks may each run a coordinator against the same team-selected
+relay set, each with its own local index, and item 1's backup/restore plus item
+2's multi-relay discipline mean any of them can be reconstructed from relays and
+archives. Forks may *observe* each other's public events over a shared relay, but
+neither can *author* under the other's epoch — so there is no cross-region query
+or cross-region write, and none should be built on the assumption that two forks'
+histories are one queryable corpus.

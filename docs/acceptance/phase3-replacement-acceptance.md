@@ -254,7 +254,8 @@ authorization (§5.3). Everything else in the deferrals table is scope,
 documentation, or a decision; that was the only thing that *was* broken.
 
 The remaining deferrals divide into four honest kinds, and the plan's table says
-which each one is: **scope** deliberately not built (multi-region replication,
+which each one is: **scope** deliberately not built (multi-region replication —
+declined by design in favour of [Fork-Per-Region](../designs/multi-region-fork-model.md),
 SAML, the TypeScript SDK, the hosted Postgres backend), **inheritance** carried
 from Phase 2 (content encryption), **documentation** owed (the accessibility
 baseline), and **defects found and not yet fixed** (`nostrig-rvzz`,

@@ -81,8 +81,11 @@ where it is work rather than a boundary, a bead.
   compaction landing between the backup's two corpus passes refuses the archive
   rather than surviving it, and two operators compacting one repository converge
   on projections but not on which bytes each still holds.
-- **Multi-region replication is not built** (`nostrig-ntu1`), because who wins a
-  divergence is a signed coordination-authority question.
+- **Multi-region replication is not built, by decision** (`nostrig-ntu1`): who
+  wins a divergence is a signed coordination-authority question, and the answer is
+  [Fork-Per-Region](../designs/multi-region-fork-model.md) — a second region is a
+  separate deployment with its own epoch and signer, not a replica. Active-active
+  replication under one authority is declined.
 - **Deep verification does not compare every family record by record.**
   `DeepVerifyUncoveredFamilies` names the owner-signed singletons it re-derives
   without per-record comparison; a rule test fails if that list drifts.
