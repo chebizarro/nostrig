@@ -430,15 +430,42 @@ Executable tail — three code-only items with no product decision required.
 Same isolation model: worktree per agent, no push, no rebase onto master, no
 regenerating API contract artifacts.
 
-- [ ] **A — task/assign soft-grant integration completion** (nostrig-kpvi P3)
-      `internal/taskfabric/`, `internal/coordination/`,
-      `internal/protocol/`, `cmd/manifest/`, `sdk/go/manifest/`,
-      `web/src/domain/protocol/`
-- [ ] **B — fork compile incompat** (nostrig-va4y P4)
-      `third_party/fiatjaf.com/nostr/khatru/` via a registered patch in
-      `scripts/verify-nostr-fork.sh`
-- [ ] **C — production-mode rule test ast blind spots** (nostrig-ijoz P4)
-      `internal/envutil/env_test.go`
+- [x] **A — task/assign soft-grant integration completion** (nostrig-kpvi P3) — done.
+      All 6 subtasks landed in load-bearing order (TS parity first). Nil-coordinator
+      P0 verified not reintroduced by reviewer: every h.Coordinator dereference
+      is guarded on the same path, and appendAssignDispatch transcribes
+      recordDispatch's full contract field-by-field. Oracle-flagged
+      retry-races-materialization race is guarded by a strict promotability
+      predicate against the durable ActiveGrant. Contract artifacts regenerated
+      in the merge commit.
+- [x] **B — fork compile incompat** (nostrig-va4y P4) — done, README-only.
+      Ticket was stale: the fix already existed in the registered
+      khatru-blossom-vendor-compile.patch landed in 26cb7f0. Agent verified
+      relay.go:36 already reads SupportedNIPs: []any{...}, and only edit was
+      adding nostrig-va4y to that patch's Tracking row in third_party/README.md.
+      A proper 'verify before change' outcome.
+- [x] **C — production-mode rule test ast blind spots** (nostrig-ijoz P4) — done.
+      Chose ast-walk over packages.Load (leaf package, lighter footprint,
+      no extra dependency). Named consts, strings.Contains/HasPrefix/HasSuffix,
+      and indirect-helper completeness assertion all wired. Reviewer flagged
+      two theoretical edge cases (implicit-repeated const specs, local shadowing);
+      filed as follow-up.
 
 After this round the remaining backlog is design decisions, external ops, and
 correction-memo protocol features — none of which is slop cleanup.
+
+
+## Round 6 outcome
+
+Three agents in isolated worktrees, zero merge conflicts, one adversarial
+reviewer -- SHIP with three LOW findings, all filed as follow-ups. Whole tree
+green: go build, make vet (untagged + tagged), go test ./... with
+MANIFEST_CONVERGENCE_BROWSER=skip, make nostr-fork-verify, make web-check
+(typecheck, 1300 unit tests, 31/31 e2e), make sdk-ts-test (32/32).
+
+Also closed with won't-fix (declined on merit, well-argued rationale on
+record, re-litigation produces the same answer): nostrig-ku96, nostrig-0vtx.
+
+The de-slop is done. Remaining 13 backlog items are: design decisions,
+external ops, correction-memo protocol features, and the three new LOW P4
+follow-ups filed during this review.
