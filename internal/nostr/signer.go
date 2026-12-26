@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	gonostr "fiatjaf.com/nostr"
 	"fiatjaf.com/nostr/keyer"
@@ -122,7 +123,8 @@ type PublicKeyProvider interface {
 // NIP46Signer wraps a NIP-46/Signet bunker client behind the local Signer
 // interface used by publishers and ContextVM command dispatchers.
 type NIP46Signer struct {
-	client *nip46.BunkerClient
+	client  *nip46.BunkerClient
+	timeout time.Duration
 }
 
 func NewNIP46Signer(client *nip46.BunkerClient) (*NIP46Signer, error) {
@@ -133,6 +135,10 @@ func NewNIP46Signer(client *nip46.BunkerClient) (*NIP46Signer, error) {
 }
 
 func ConnectNIP46Signer(ctx context.Context, bunkerURL, clientSecretKey string) (*NIP46Signer, error) {
+	return ConnectNIP46SignerWithTimeout(ctx, bunkerURL, clientSecretKey, 0)
+}
+
+func ConnectNIP46SignerWithTimeout(ctx context.Context, bunkerURL, clientSecretKey string, timeout time.Duration) (*NIP46Signer, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("context is nil")
 	}
@@ -148,11 +154,17 @@ func ConnectNIP46Signer(ctx context.Context, bunkerURL, clientSecretKey string) 
 	if err != nil {
 		return nil, fmt.Errorf("parse nip46 client secret key: %w", err)
 	}
-	client, err := nip46.ConnectBunker(ctx, clientSK, bunkerURL, nil, func(string) {})
+	startup := ctx
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		startup, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	client, err := nip46.ConnectBunkerWithStartupContext(ctx, startup, clientSK, bunkerURL, nil, func(string) {})
 	if err != nil {
 		return nil, fmt.Errorf("connect nip46 signer: %w", err)
 	}
-	return NewNIP46Signer(client)
+	return &NIP46Signer{client: client, timeout: timeout}, nil
 }
 
 // ConnectNIP46SignerStable is ConnectNIP46Signer for capabilities that bind
@@ -168,7 +180,26 @@ func ConnectNIP46SignerStable(ctx context.Context, bunkerURL, clientSecretKey st
 	return ConnectNIP46Signer(ctx, bunkerURL, clientSecretKey)
 }
 
-func (s *NIP46Signer) SignEvent(ctx context.Context, ev *gonostr.Event) error {
+// WithOperationTimeout returns a signer bound to the same bunker session.
+func (s *NIP46Signer) WithOperationTimeout(timeout time.Duration) *NIP46Signer {
+	return &NIP46Signer{client: s.client, timeout: timeout}
+}
+
+// operation bounds an RPC and preserves its context error for retry decisions.
+func (s *NIP46Signer) operation(ctx context.Context) (context.Context, func(*error)) {
+	if s.timeout <= 0 {
+		return ctx, func(*error) {}
+	}
+	bounded, cancel := context.WithTimeout(ctx, s.timeout)
+	return bounded, func(err *error) {
+		if *err != nil && bounded.Err() != nil {
+			*err = bounded.Err()
+		}
+		cancel()
+	}
+}
+
+func (s *NIP46Signer) SignEvent(ctx context.Context, ev *gonostr.Event) (err error) {
 	if ctx == nil {
 		return fmt.Errorf("context is nil")
 	}
@@ -181,41 +212,53 @@ func (s *NIP46Signer) SignEvent(ctx context.Context, ev *gonostr.Event) error {
 	if ev == nil {
 		return fmt.Errorf("event is nil")
 	}
+	ctx, finish := s.operation(ctx)
+	defer finish(&err)
 	return s.client.SignEvent(ctx, ev)
 }
 
-func (s *NIP46Signer) GetPublicKey(ctx context.Context) (gonostr.PubKey, error) {
+func (s *NIP46Signer) GetPublicKey(ctx context.Context) (_ gonostr.PubKey, err error) {
 	if s == nil || s.client == nil {
 		return gonostr.ZeroPK, fmt.Errorf("nip46 signer is not configured")
 	}
+	ctx, finish := s.operation(ctx)
+	defer finish(&err)
 	return s.client.GetPublicKey(ctx)
 }
 
-func (s *NIP46Signer) Encrypt(ctx context.Context, plaintext string, recipient gonostr.PubKey) (string, error) {
+func (s *NIP46Signer) Encrypt(ctx context.Context, plaintext string, recipient gonostr.PubKey) (_ string, err error) {
 	if s == nil || s.client == nil {
 		return "", fmt.Errorf("nip46 signer is not configured")
 	}
+	ctx, finish := s.operation(ctx)
+	defer finish(&err)
 	return s.client.NIP44Encrypt(ctx, recipient, plaintext)
 }
 
-func (s *NIP46Signer) Decrypt(ctx context.Context, ciphertext string, sender gonostr.PubKey) (string, error) {
+func (s *NIP46Signer) Decrypt(ctx context.Context, ciphertext string, sender gonostr.PubKey) (_ string, err error) {
 	if s == nil || s.client == nil {
 		return "", fmt.Errorf("nip46 signer is not configured")
 	}
+	ctx, finish := s.operation(ctx)
+	defer finish(&err)
 	return s.client.NIP44Decrypt(ctx, sender, ciphertext)
 }
 
-func (s *NIP46Signer) Nip04Encrypt(ctx context.Context, plaintext string, recipient gonostr.PubKey) (string, error) {
+func (s *NIP46Signer) Nip04Encrypt(ctx context.Context, plaintext string, recipient gonostr.PubKey) (_ string, err error) {
 	if s == nil || s.client == nil {
 		return "", fmt.Errorf("nip46 signer is not configured")
 	}
+	ctx, finish := s.operation(ctx)
+	defer finish(&err)
 	return s.client.NIP04Encrypt(ctx, recipient, plaintext)
 }
 
-func (s *NIP46Signer) Nip04Decrypt(ctx context.Context, ciphertext string, sender gonostr.PubKey) (string, error) {
+func (s *NIP46Signer) Nip04Decrypt(ctx context.Context, ciphertext string, sender gonostr.PubKey) (_ string, err error) {
 	if s == nil || s.client == nil {
 		return "", fmt.Errorf("nip46 signer is not configured")
 	}
+	ctx, finish := s.operation(ctx)
+	defer finish(&err)
 	return s.client.NIP04Decrypt(ctx, sender, ciphertext)
 }
 
@@ -243,7 +286,7 @@ func (s *NIP46Signer) PublicKey(ctx context.Context) (string, error) {
 	if s == nil || s.client == nil {
 		return "", fmt.Errorf("nip46 signer is not configured")
 	}
-	pub, err := s.client.GetPublicKey(ctx)
+	pub, err := s.GetPublicKey(ctx)
 	if err != nil {
 		return "", err
 	}

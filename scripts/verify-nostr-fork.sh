@@ -23,6 +23,7 @@ PATCHES=(
   "$REPO/docs/designs/gonostr-reconnect-cursor.patch"
   "$REPO/docs/designs/nip44-extended-length-padding.patch"
   "$REPO/docs/designs/khatru-blossom-vendor-compile.patch"
+  "$REPO/docs/designs/nip46-startup-deadline.patch"
 )
 
 [ -d "$FORK" ] || { echo "FAIL: fork missing at $FORK"; exit 1; }

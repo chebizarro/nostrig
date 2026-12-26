@@ -1272,15 +1272,23 @@ type serveErrorReporter func(stage string, err error, event *gonostr.Event)
 
 type serveVerifier func(event *gonostr.Event) bool
 
+const (
+	DefaultSignerTimeout          = 12 * time.Second
+	DefaultCommandProgressTimeout = 30 * time.Second
+	startupRecoveryTimeout        = 2 * time.Minute
+)
+
 type ServeOptions struct {
-	Relays            []string
-	RepoAddrs         []string
-	Signer            nip34.Signer
-	PubKey            string
-	SyncNIP34Status   bool
-	QualityProject    string
-	QualityAuthors    []string
-	ObservabilityAddr string
+	SignerTimeout          time.Duration
+	CommandProgressTimeout time.Duration
+	Relays                 []string
+	RepoAddrs              []string
+	Signer                 nip34.Signer
+	PubKey                 string
+	SyncNIP34Status        bool
+	QualityProject         string
+	QualityAuthors         []string
+	ObservabilityAddr      string
 	// ObservabilityAllowExternal acknowledges a non-loopback metrics endpoint.
 	// It is an explicit opt-in rather than a default because the endpoint
 	// describes a repository's operational shape to anyone who can reach it.
@@ -1338,6 +1346,22 @@ type ServeOptions struct {
 }
 
 func Serve(ctx context.Context, opts ServeOptions) error {
+	if opts.SignerTimeout < 0 || opts.CommandProgressTimeout < 0 {
+		return fmt.Errorf("signer and command progress timeouts must not be negative")
+	}
+	if opts.SignerTimeout == 0 {
+		opts.SignerTimeout = DefaultSignerTimeout
+	}
+	if opts.CommandProgressTimeout == 0 {
+		opts.CommandProgressTimeout = DefaultCommandProgressTimeout
+	}
+	remote, remoteSigner := opts.Signer.(*nip34.NIP46Signer)
+	if remoteSigner {
+		if strings.TrimSpace(opts.CommandJournalPath) == "" {
+			return fmt.Errorf("remote signer serving requires a durable command journal")
+		}
+		opts.Signer = remote.WithOperationTimeout(opts.SignerTimeout)
+	}
 	legacyRelays := cleanStrings(opts.Relays)
 	requiredRelays := cleanStrings(opts.Publication.RequiredRelays)
 	if len(requiredRelays) == 0 {
@@ -1376,7 +1400,9 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	}
 	pubkey := strings.ToLower(strings.TrimSpace(opts.PubKey))
 	if provider, ok := opts.Signer.(nip34.PublicKeyProvider); ok {
-		signerPubKey, err := provider.PublicKey(ctx)
+		probe, cancelProbe := context.WithTimeout(ctx, opts.SignerTimeout)
+		signerPubKey, err := provider.PublicKey(probe)
+		cancelProbe()
 		if err != nil {
 			return err
 		}
@@ -1400,6 +1426,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	}
 	logger := newServeLogger()
 	observer := newServiceObserver(requiredRelays, opts.Publication.AckQuorum, opts.OutboxCriticalThreshold)
+	observer.progressTimeout = opts.CommandProgressTimeout
 	serveCtx, stopServe := context.WithCancel(ctx)
 	ctx = serveCtx
 	defer func() {
@@ -1791,8 +1818,45 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		journal: journal, handler: handler, executor: executor, shadow: opts.DualWrite.shadow(), signer: opts.Signer, contextSigner: contextSigner, relays: relays,
 		unwrap: unwrap, wrap: wrap, publishWrapped: publishWrapped, publishPlain: publishPlain,
 		reportError: reportError, verify: verify, now: opts.now,
-		responseHook: observer.observeResponse, replayHook: observer.recordReplay, processHook: observer.recordProcessed,
+		responseHook: observer.observeResponse, replayHook: observer.recordReplay, processHook: observer.recordProcessed, timeout: opts.SignerTimeout,
 	}
+	var ingress *responseDelivery
+	ingressErrors := make(chan error, 1)
+	if journal != nil && remoteSigner {
+		processor.delivery = startResponseDelivery(ctx, processor, observer)
+		ingress = startResponseDelivery(ctx, processor, observer)
+		defer func() {
+			stopServe()
+			ingress.wg.Wait()
+			processor.delivery.wg.Wait()
+		}()
+	}
+	submitIncoming := func(event gonostr.Event, staged bool) error {
+		var stage func() error
+		if !staged {
+			stage = func() error {
+				_, err := journal.incomingEvents(&event, false)
+				return err
+			}
+		}
+		return ingress.submit(event.ID.Hex(), stage, func(ctx context.Context) bool {
+			err := processor.Process(ctx, &event)
+			if err == errUnwrapTimeout {
+				return true
+			}
+			if err == nil {
+				_, err = journal.incomingEvents(&event, true)
+			}
+			if err != nil && ctx.Err() == nil {
+				select {
+				case ingressErrors <- err:
+				default:
+				}
+			}
+			return false
+		})
+	}
+
 	if executor != nil {
 		executor.PhaseHook = processor.hook
 	}
@@ -1810,7 +1874,9 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 	filter := gonostr.Filter{Kinds: []gonostr.Kind{gonostr.Kind(nip34.KindContextVMIntent), gonostr.Kind(cascadia.NIP59_GIFT_WRAP), gonostr.Kind(cascadia.NIP59_EPHEMERAL_GIFT_WRAP)}, Tags: gonostr.TagMap{"p": []string{pubkey}}}
 	var storedCommands, ephemeralCommands, ephemeralWrapCommands <-chan gonostr.RelayEvent
 	if journal != nil {
-		if err := repairPendingCommands(ctx, processor, journal); err != nil {
+		startup, cancelStartup := context.WithTimeout(ctx, startupRecoveryTimeout)
+		defer cancelStartup()
+		if err := repairPendingCommands(startup, processor, journal); err != nil {
 			return fmt.Errorf("repair pending commands: %w", err)
 		}
 		cursor, err := journal.GiftWrapCursor()
@@ -1843,13 +1909,51 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 				return client.Fetch(ctx, relayURLs, filter)
 			}
 		}
-		historical, err := backfill(ctx, relays, storedFilter)
+		historical, err := backfill(startup, relays, storedFilter)
 		if err != nil {
 			return fmt.Errorf("backfill stored command journal: %w", err)
 		}
-		if err := processGiftWrapBackfill(ctx, processor, journal, historical); err != nil {
-			return fmt.Errorf("process stored command backfill: %w", err)
+		if ingress == nil {
+			if err := processGiftWrapBackfill(startup, processor, journal, historical); err != nil {
+				return fmt.Errorf("process stored command backfill: %w", err)
+			}
+		} else {
+			incoming, err := journal.incomingEvents(nil, false)
+			if err != nil {
+				return err
+			}
+			recorded, err := journal.RecordedSourceEventIDs()
+			if err != nil {
+				return err
+			}
+			for _, ev := range historical {
+				if err := startup.Err(); err != nil {
+					return err
+				}
+				if ev == nil || ev.Kind != gonostr.Kind(cascadia.NIP59_GIFT_WRAP) || !verify(ev) {
+					continue
+				}
+				id := ev.ID.Hex()
+				if _, ok := recorded[id]; ok {
+					continue
+				}
+				if _, ok := incoming[id]; !ok {
+					if _, err := journal.incomingEvents(ev, false); err != nil {
+						return err
+					}
+					incoming[id] = *ev
+				}
+				if err := journal.AdvanceCursor(ev); err != nil {
+					return err
+				}
+			}
+			for _, ev := range incoming {
+				if err := submitIncoming(ev, true); err != nil {
+					return err
+				}
+			}
 		}
+		cancelStartup()
 		cursor, err = journal.GiftWrapCursor()
 		if err != nil {
 			return fmt.Errorf("reload gift-wrap command cursor: %w", err)
@@ -1890,7 +1994,19 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		// failure is the cancellation, so it is reported as the cancellation:
 		// a coordinator that exits with "quorum not met" while it is being
 		// stopped tells an operator to investigate its own shutdown.
-		if err := processor.Process(ctx, &ev); err != nil {
+		observer.addPending(1)
+		defer observer.addPending(-1)
+		var err error
+		if ingress != nil {
+			if !verify(&ev) {
+				reportError("verify", fmt.Errorf("invalid event id or signature"), &ev)
+				return nil
+			}
+			err = submitIncoming(ev, false)
+		} else {
+			err = processor.Process(ctx, &ev)
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -1922,6 +2038,8 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		case err := <-outboxErrors:
 			reportError("drain_outbox", err, nil)
 			return fmt.Errorf("drain durable outbox: %w", err)
+		case err := <-ingressErrors:
+			return fmt.Errorf("process queued command: %w", err)
 		case err := <-wispErrors:
 			reportError("wisp_sweeper", err, nil)
 			return fmt.Errorf("sweep expired wisps: %w", err)
