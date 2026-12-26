@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -165,9 +166,12 @@ func ResolveClientSecretKey(clientSecretKey string) (string, error) {
 // readClientSecretFile reads a NIP-46 client secret from a file and refuses the
 // two states that make the file worth less than no file at all.
 //
-// A secret readable by group or other is a secret shared with every process on
-// the host, and the deployment that ships one already mounts it 0400; an
-// operator running the CLI by hand gets the same rule rather than a weaker one.
+// A secret readable by group or other is normally shared with other processes
+// on the host. systemd credentials are the exception: systemd exposes them in
+// its access-controlled CREDENTIALS_DIRECTORY as root:root 0440 and grants the
+// service access to that directory. Accept that exact group-read-only mode only
+// for a file inside the credential directory; an operator running the CLI by
+// hand still gets the owner-only rule.
 // An empty file is a secret that was never written -- a failed provisioning
 // step, a truncated mount -- and continuing with an empty client key would
 // silently establish a session no operator intended (nostrig-vkl).
@@ -181,9 +185,9 @@ func readClientSecretFile(path string) (string, error) {
 		return "", Usage("signer_secret_file_unreadable",
 			fmt.Errorf("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is a directory", path))
 	}
-	if mode := info.Mode().Perm(); mode&0o077 != 0 {
+	if mode := info.Mode().Perm(); mode&0o077 != 0 && !isSystemdCredential(path, mode) {
 		return "", Usage("signer_secret_file_permissive", fmt.Errorf(
-			"MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is mode %04o and readable beyond its owner; set it to 0400",
+			"MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is mode %04o and readable beyond its owner; set it to 0400 or load it with systemd credentials",
 			path, mode))
 	}
 	contents, err := os.ReadFile(path)
@@ -197,6 +201,26 @@ func readClientSecretFile(path string) (string, error) {
 			fmt.Errorf("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is empty", path))
 	}
 	return secret, nil
+}
+
+func isSystemdCredential(path string, mode os.FileMode) bool {
+	if mode != 0o440 {
+		return false
+	}
+	credentialDir := strings.TrimSpace(os.Getenv("CREDENTIALS_DIRECTORY"))
+	if credentialDir == "" {
+		return false
+	}
+	realDir, err := filepath.EvalSymlinks(credentialDir)
+	if err != nil {
+		return false
+	}
+	realPath, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(realDir, realPath)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // refuseInlineBunkerSecret rejects a connect secret carried in the bunker URL.

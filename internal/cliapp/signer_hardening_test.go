@@ -81,6 +81,32 @@ func TestClientSecretFileMustNotBeReadableBeyondItsOwner(t *testing.T) {
 	}
 }
 
+func TestSystemdCredentialMayUseItsManagedGroupReadMode(t *testing.T) {
+	credentialDir := t.TempDir()
+	path := filepath.Join(credentialDir, "client-secret")
+	secret := strings.Repeat("a", 64)
+	if err := os.WriteFile(path, []byte(secret), 0o440); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CREDENTIALS_DIRECTORY", credentialDir)
+	t.Setenv("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE", path)
+	resolved, err := ResolveClientSecretKey("")
+	if err != nil || resolved != secret {
+		t.Fatalf("a systemd-managed 0440 credential was refused: secret=%q err=%v", resolved, err)
+	}
+
+	outside := filepath.Join(t.TempDir(), "client-secret")
+	if err := os.WriteFile(outside, []byte(secret), 0o440); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE", outside)
+	_, err = ResolveClientSecretKey("")
+	if Classify(err) != ErrorUsage || outcomeCode(err) != "signer_secret_file_permissive" {
+		t.Fatalf("an unmanaged 0440 secret file was accepted: kind=%q code=%q err=%v",
+			Classify(err), outcomeCode(err), err)
+	}
+}
+
 func TestAnEmptyClientSecretFileIsRefused(t *testing.T) {
 	for _, contents := range []string{"", "   \n\t "} {
 		path := filepath.Join(t.TempDir(), "client-secret")
