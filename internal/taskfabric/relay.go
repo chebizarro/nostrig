@@ -827,6 +827,15 @@ func alignLegacySeedCompatibility(issue *beadspb.Issue) {
 			truncate(&checkpoint.CreatedAt)
 		}
 	}
+	sort.SliceStable(issue.Checkpoints, func(i, j int) bool {
+		if issue.Checkpoints[i] == nil {
+			return false
+		}
+		if issue.Checkpoints[j] == nil {
+			return true
+		}
+		return issue.Checkpoints[i].Id < issue.Checkpoints[j].Id
+	})
 	sort.Strings(issue.Labels)
 	issue.Labels = compactStrings(issue.Labels)
 	sort.Strings(issue.Commits)

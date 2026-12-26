@@ -332,9 +332,12 @@ func TestExistingV2TaskSeedsExactDualWriteBaseline(t *testing.T) {
 		Id: "legacy-task", Title: "legacy", Status: beadspb.Status_STATUS_BLOCKED,
 		Labels: []string{"zeta", "alpha"}, Created: timestamppb.New(legacyAt), Updated: timestamppb.New(blockedAt),
 		StartedAt: timestamppb.New(startedAt), BlockedAt: timestamppb.New(blockedAt),
-		Checkpoints: []*beadspb.Checkpoint{{Id: "cp-1", Actor: fixture.caller.Hex(), Status: "working", Summary: "legacy checkpoint", CreatedAt: timestamppb.New(checkpointAt)}},
-		Metadata:    &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": fixture.repository}},
-		Repository:  fixture.repository,
+		Checkpoints: []*beadspb.Checkpoint{
+			{Id: "z-legacy", Actor: fixture.caller.Hex(), Status: "working", Summary: "legacy checkpoint", CreatedAt: timestamppb.New(checkpointAt)},
+			{Id: "a-legacy", Actor: fixture.caller.Hex(), Status: "working", Summary: "earlier in canonical order", CreatedAt: timestamppb.New(checkpointAt.Add(-time.Minute))},
+		},
+		Metadata:   &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": fixture.repository}},
+		Repository: fixture.repository,
 	}
 	event, err := nip34.BuildTaskStateEvent(legacy, fixture.recipient, legacyAt)
 	if err != nil {
@@ -360,11 +363,14 @@ func TestExistingV2TaskSeedsExactDualWriteBaseline(t *testing.T) {
 	}{
 		"started_at": {result.StartedAt, startedAt.Truncate(time.Second)},
 		"blocked_at": {result.BlockedAt, blockedAt.Truncate(time.Second)},
-		"checkpoint": {result.Checkpoints[0].CreatedAt, checkpointAt.Truncate(time.Second)},
+		"checkpoint": {result.Checkpoints[1].CreatedAt, checkpointAt.Truncate(time.Second)},
 	} {
 		if got.got == nil || !got.got.AsTime().Equal(got.want) {
 			t.Fatalf("%s = %v, want %s", name, got.got, got.want)
 		}
+	}
+	if len(result.Checkpoints) != 2 || result.Checkpoints[0].Id != "a-legacy" || result.Checkpoints[1].Id != "z-legacy" {
+		t.Fatalf("checkpoints are not canonical: %#v", result.Checkpoints)
 	}
 	if got := result.Labels; len(got) != 2 || got[0] != "alpha" || got[1] != "zeta" {
 		t.Fatalf("labels = %v", got)
