@@ -822,6 +822,36 @@ func alignLegacySeedCompatibility(issue *beadspb.Issue) {
 	} {
 		truncate(value)
 	}
+	for _, execution := range issue.ExecutionAttempts {
+		if execution != nil {
+			truncate(&execution.StartedAt)
+			truncate(&execution.EndedAt)
+		}
+	}
+	sort.SliceStable(issue.ExecutionAttempts, func(i, j int) bool {
+		if issue.ExecutionAttempts[i] == nil {
+			return false
+		}
+		if issue.ExecutionAttempts[j] == nil {
+			return true
+		}
+		return issue.ExecutionAttempts[i].Id < issue.ExecutionAttempts[j].Id
+	})
+	for _, session := range issue.AgentSessions {
+		if session != nil {
+			truncate(&session.StartedAt)
+			truncate(&session.EndedAt)
+		}
+	}
+	sort.SliceStable(issue.AgentSessions, func(i, j int) bool {
+		if issue.AgentSessions[i] == nil {
+			return false
+		}
+		if issue.AgentSessions[j] == nil {
+			return true
+		}
+		return issue.AgentSessions[i].Id < issue.AgentSessions[j].Id
+	})
 	for _, checkpoint := range issue.Checkpoints {
 		if checkpoint != nil {
 			truncate(&checkpoint.CreatedAt)

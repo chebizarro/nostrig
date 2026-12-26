@@ -301,7 +301,7 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	}
 	operations = append(operations, evidenceOps...)
 
-	reviewOps, err := compileReview(base, intent.Current.Review, intent.Desired.Review)
+	reviewOps, err := compileReview(base, intent.Current.Review, intent.Desired.Review, intent.Current.ID == "" && intent.Import != nil, timestampPointer(intent.Desired.ReviewedAt))
 	if err != nil {
 		return nil, err
 	}
@@ -313,13 +313,13 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	}
 	operations = append(operations, gateOps...)
 
-	executionOps, err := compileExecutions(base, intent.Current.ExecutionAttempts, intent.Desired.ExecutionAttempts)
+	executionOps, err := compileExecutions(base, intent.Current.ExecutionAttempts, intent.Desired.ExecutionAttempts, intent.Current.ID == "" && intent.Import != nil)
 	if err != nil {
 		return nil, err
 	}
 	operations = append(operations, executionOps...)
 
-	sessionOps, err := compileAgentSessions(base, intent.Current.AgentSessions, intent.Desired.AgentSessions)
+	sessionOps, err := compileAgentSessions(base, intent.Current.AgentSessions, intent.Desired.AgentSessions, intent.Current.ID == "" && intent.Import != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -804,7 +804,7 @@ func compileEvidence(base func(protocol.OperationName) protocol.Operation, curre
 	return operations, nil
 }
 
-func compileReview(base func(protocol.OperationName) protocol.Operation, current *protocol.TaskReview, desired *beadspb.Review) ([]protocol.Operation, error) {
+func compileReview(base func(protocol.OperationName) protocol.Operation, current *protocol.TaskReview, desired *beadspb.Review, importedSeed bool, assertedReviewedAt *int64) ([]protocol.Operation, error) {
 	if desired == nil {
 		if current != nil {
 			return nil, fmt.Errorf("review state cannot be cleared by the frozen operation vocabulary")
@@ -821,7 +821,11 @@ func compileReview(base func(protocol.OperationName) protocol.Operation, current
 	var operations []protocol.Operation
 	needRequest := current == nil || !reflect.DeepEqual(current.Requirements, desired.Requirements) || current.Reviewer != desired.Reviewer
 	if needRequest {
-		raw, _ := json.Marshal(materializer.ReviewRequestPayload{Reviewer: desired.Reviewer, Requirements: append([]string(nil), desired.Requirements...)})
+		payload := materializer.ReviewRequestPayload{Reviewer: desired.Reviewer, Requirements: append([]string(nil), desired.Requirements...)}
+		if importedSeed {
+			payload.AssertedReviewedAt = assertedReviewedAt
+		}
+		raw, _ := json.Marshal(payload)
 		op := base(protocol.OpReviewRequest)
 		op.Value = raw
 		operations = append(operations, op)
@@ -834,7 +838,11 @@ func compileReview(base func(protocol.OperationName) protocol.Operation, current
 		if desired.State == "rejected" {
 			name = protocol.OpReviewReject
 		}
-		raw, _ := json.Marshal(materializer.ReviewDecisionPayload{Reviewer: desired.Reviewer})
+		payload := materializer.ReviewDecisionPayload{Reviewer: desired.Reviewer}
+		if importedSeed {
+			payload.AssertedReviewedAt = assertedReviewedAt
+		}
+		raw, _ := json.Marshal(payload)
 		op := base(name)
 		op.Value = raw
 		operations = append(operations, op)
@@ -889,7 +897,7 @@ func compileQualityGate(base func(protocol.OperationName) protocol.Operation, cu
 // works within. Only the attempt had operations, so every dispatch that named a
 // session projected a task whose sessions the V3 state could not reproduce, and
 // strict shadow equivalence refused it (nostrig-i6q).
-func compileAgentSessions(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskAgentSession, desired []*beadspb.AgentSessionReference) ([]protocol.Operation, error) {
+func compileAgentSessions(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskAgentSession, desired []*beadspb.AgentSessionReference, importedSeed bool) ([]protocol.Operation, error) {
 	existing := make(map[string]protocol.TaskAgentSession, len(current))
 	for _, session := range current {
 		existing[session.ID] = session
@@ -935,6 +943,10 @@ func compileAgentSessions(base func(protocol.OperationName) protocol.Operation, 
 			ID: desiredSession.ID, Agent: desiredSession.Agent, Status: desiredSession.Status,
 			Transcript: desiredSession.Transcript,
 		}
+		if importedSeed {
+			payload.AssertedStartedAt = desiredSession.StartedAt
+			payload.AssertedEndedAt = desiredSession.EndedAt
+		}
 		name := protocol.OpSessionStart
 		if exists {
 			name = protocol.OpSessionUpdate
@@ -958,7 +970,7 @@ func compileAgentSessions(base func(protocol.OperationName) protocol.Operation, 
 	return operations, nil
 }
 
-func compileExecutions(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskExecution, desired []*beadspb.ExecutionAttempt) ([]protocol.Operation, error) {
+func compileExecutions(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskExecution, desired []*beadspb.ExecutionAttempt, importedSeed bool) ([]protocol.Operation, error) {
 	existing := make(map[string]protocol.TaskExecution, len(current))
 	for _, execution := range current {
 		existing[execution.ID] = execution
@@ -1012,6 +1024,10 @@ func compileExecutions(base func(protocol.OperationName) protocol.Operation, cur
 			Commits: append([]string(nil), desiredExecution.Commits...), Patches: desiredExecution.Patches,
 			PullRequests: append([]string(nil), desiredExecution.PullRequests...), Evidence: desiredExecution.Evidence,
 			StatusReason: desiredExecution.StatusReason,
+		}
+		if importedSeed {
+			payload.AssertedStartedAt = desiredExecution.StartedAt
+			payload.AssertedEndedAt = desiredExecution.EndedAt
 		}
 		name := protocol.OpExecutionStart
 		if exists {

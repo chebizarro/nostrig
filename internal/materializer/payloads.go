@@ -94,14 +94,16 @@ type ClaimReleasePayload struct {
 
 // ReviewRequestPayload opens or replaces the task's review requirements.
 type ReviewRequestPayload struct {
-	Reviewer     string   `json:"reviewer,omitempty"`
-	Requirements []string `json:"requirements"`
+	Reviewer           string   `json:"reviewer,omitempty"`
+	Requirements       []string `json:"requirements"`
+	AssertedReviewedAt *int64   `json:"asserted_reviewed_at,omitempty"`
 }
 
 // ReviewDecisionPayload records an authority-approved review decision.
 type ReviewDecisionPayload struct {
-	Reviewer string `json:"reviewer"`
-	Reason   string `json:"reason,omitempty"`
+	Reviewer           string `json:"reviewer"`
+	Reason             string `json:"reason,omitempty"`
+	AssertedReviewedAt *int64 `json:"asserted_reviewed_at,omitempty"`
 }
 
 // EvidenceAttachPayload attaches one immutable task artifact.
@@ -109,16 +111,18 @@ type EvidenceAttachPayload protocol.TaskArtifact
 
 // ExecutionPayload creates or updates a stable execution-attempt record.
 type ExecutionPayload struct {
-	ID           string                  `json:"id"`
-	Agent        string                  `json:"agent,omitempty"`
-	AgentSession string                  `json:"agent_session,omitempty"`
-	Status       string                  `json:"status,omitempty"`
-	Branch       string                  `json:"branch,omitempty"`
-	Commits      []string                `json:"commits,omitempty"`
-	Patches      []protocol.TaskArtifact `json:"patches,omitempty"`
-	PullRequests []string                `json:"pull_requests,omitempty"`
-	Evidence     []protocol.TaskArtifact `json:"evidence,omitempty"`
-	StatusReason string                  `json:"status_reason,omitempty"`
+	ID                string                  `json:"id"`
+	Agent             string                  `json:"agent,omitempty"`
+	AgentSession      string                  `json:"agent_session,omitempty"`
+	Status            string                  `json:"status,omitempty"`
+	Branch            string                  `json:"branch,omitempty"`
+	Commits           []string                `json:"commits,omitempty"`
+	Patches           []protocol.TaskArtifact `json:"patches,omitempty"`
+	PullRequests      []string                `json:"pull_requests,omitempty"`
+	Evidence          []protocol.TaskArtifact `json:"evidence,omitempty"`
+	StatusReason      string                  `json:"status_reason,omitempty"`
+	AssertedStartedAt *int64                  `json:"asserted_started_at,omitempty"`
+	AssertedEndedAt   *int64                  `json:"asserted_ended_at,omitempty"`
 }
 
 // AgentSessionPayload is one agent session's identity and state.
@@ -126,10 +130,12 @@ type ExecutionPayload struct {
 // A session references a transcript rather than embedding one: the transcript
 // is an artifact like any other, and this protocol does not host logs.
 type AgentSessionPayload struct {
-	ID         string                 `json:"id"`
-	Agent      string                 `json:"agent,omitempty"`
-	Status     string                 `json:"status,omitempty"`
-	Transcript *protocol.TaskArtifact `json:"transcript,omitempty"`
+	ID                string                 `json:"id"`
+	Agent             string                 `json:"agent,omitempty"`
+	Status            string                 `json:"status,omitempty"`
+	Transcript        *protocol.TaskArtifact `json:"transcript,omitempty"`
+	AssertedStartedAt *int64                 `json:"asserted_started_at,omitempty"`
+	AssertedEndedAt   *int64                 `json:"asserted_ended_at,omitempty"`
 }
 
 // QualityGatePayload carries either a quality requirement or its answer.

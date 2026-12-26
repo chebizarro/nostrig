@@ -336,6 +336,13 @@ func TestExistingV2TaskSeedsExactDualWriteBaseline(t *testing.T) {
 			{Id: "z-legacy", Actor: fixture.caller.Hex(), Status: "working", Summary: "legacy checkpoint", CreatedAt: timestamppb.New(checkpointAt)},
 			{Id: "a-legacy", Actor: fixture.caller.Hex(), Status: "working", Summary: "earlier in canonical order", CreatedAt: timestamppb.New(checkpointAt.Add(-time.Minute))},
 		},
+		Review: &beadspb.Review{Required: true, Requirements: []string{"independent"}, Reviewer: "reviewer", State: "requested"},
+		ExecutionAttempts: []*beadspb.ExecutionAttempt{{
+			Id: "attempt-1", Agent: fixture.caller.Hex(), Status: "completed", Branch: "task/legacy",
+			StartedAt: timestamppb.New(startedAt.Add(time.Second + 333*time.Millisecond)),
+			EndedAt:   timestamppb.New(startedAt.Add(2*time.Second + 777*time.Millisecond)),
+			Commits:   []string{"deadbeef"},
+		}},
 		Metadata:   &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": fixture.repository}},
 		Repository: fixture.repository,
 	}
@@ -368,6 +375,13 @@ func TestExistingV2TaskSeedsExactDualWriteBaseline(t *testing.T) {
 		if got.got == nil || !got.got.AsTime().Equal(got.want) {
 			t.Fatalf("%s = %v, want %s", name, got.got, got.want)
 		}
+	}
+	if result.Review == nil || result.Review.State != "requested" || result.ReviewedAt != nil {
+		t.Fatalf("imported requested review changed chronology: review=%#v reviewed_at=%v", result.Review, result.ReviewedAt)
+	}
+	if len(result.ExecutionAttempts) != 1 || result.ExecutionAttempts[0].StartedAt == nil || result.ExecutionAttempts[0].EndedAt == nil ||
+		result.ExecutionAttempts[0].StartedAt.AsTime().Nanosecond() != 0 || result.ExecutionAttempts[0].EndedAt.AsTime().Nanosecond() != 0 {
+		t.Fatalf("imported execution chronology = %#v", result.ExecutionAttempts)
 	}
 	if len(result.Checkpoints) != 2 || result.Checkpoints[0].Id != "a-legacy" || result.Checkpoints[1].Id != "z-legacy" {
 		t.Fatalf("checkpoints are not canonical: %#v", result.Checkpoints)

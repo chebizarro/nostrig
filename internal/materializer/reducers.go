@@ -206,6 +206,7 @@ func (m *TaskMaterializer) reduceClaim(node *operationNode, state *reducerState)
 func reduceReview(node *operationNode, state *reducerState) *Rejection {
 	var review protocol.TaskReview
 	var canonical json.RawMessage
+	var assertedReviewedAt *int64
 	switch node.context.Operation.Op {
 	case protocol.OpReviewRequest:
 		var payload ReviewRequestPayload
@@ -214,6 +215,10 @@ func reduceReview(node *operationNode, state *reducerState) *Rejection {
 		if err != nil || validateUniqueStrings(payload.Requirements, true) != nil {
 			return rejectionForPayload(node, err, "review request requires unique requirements")
 		}
+		if payload.AssertedReviewedAt != nil && *payload.AssertedReviewedAt <= 0 {
+			return rejectionForPayload(node, fmt.Errorf("asserted reviewed timestamp must be positive"), "invalid review request")
+		}
+		assertedReviewedAt = payload.AssertedReviewedAt
 		review = protocol.TaskReview{Required: true, Requirements: append([]string(nil), payload.Requirements...), Reviewer: payload.Reviewer, State: "requested"}
 	case protocol.OpReviewApprove, protocol.OpReviewReject:
 		var payload ReviewDecisionPayload
@@ -227,6 +232,10 @@ func reduceReview(node *operationNode, state *reducerState) *Rejection {
 			rejection := reject(CodeIllegalTransition, false, "review decision requires a causal review request")
 			return &rejection
 		}
+		if payload.AssertedReviewedAt != nil && *payload.AssertedReviewedAt <= 0 {
+			return rejectionForPayload(node, fmt.Errorf("asserted reviewed timestamp must be positive"), "invalid review decision")
+		}
+		assertedReviewedAt = payload.AssertedReviewedAt
 		review.Reviewer = payload.Reviewer
 		if node.context.Operation.Op == protocol.OpReviewApprove {
 			review.State = "approved"
@@ -236,7 +245,18 @@ func reduceReview(node *operationNode, state *reducerState) *Rejection {
 	}
 	reviewJSON, _ := json.Marshal(review)
 	addRegisterVersion(state.registers, "review", node, reviewJSON, false)
-	addJSONRegister(state.registers, "reviewed_at", node, node.context.CreatedAt, false)
+	if node.context.Operation.Import != nil {
+		if assertedReviewedAt == nil {
+			addRegisterVersion(state.registers, "reviewed_at", node, json.RawMessage("null"), true)
+		} else {
+			addJSONRegister(state.registers, "reviewed_at", node, *assertedReviewedAt, false)
+		}
+	} else {
+		if assertedReviewedAt != nil {
+			return rejectionForPayload(node, fmt.Errorf("asserted reviewed timestamp requires import metadata"), "invalid review operation")
+		}
+		addJSONRegister(state.registers, "reviewed_at", node, node.context.CreatedAt, false)
+	}
 	addStreamEntry(state.streams, StreamReview, node, canonical)
 	return nil
 }
@@ -273,6 +293,12 @@ func reduceExecution(node *operationNode, state *reducerState) *Rejection {
 			execution.Status = "started"
 		}
 		startedAt := node.context.CreatedAt
+		if payload.AssertedStartedAt != nil {
+			if node.context.Operation.Import == nil || *payload.AssertedStartedAt <= 0 {
+				return rejectionForPayload(node, fmt.Errorf("asserted execution start requires imported positive Unix seconds"), "execution payload is invalid")
+			}
+			startedAt = *payload.AssertedStartedAt
+		}
 		execution.StartedAt = &startedAt
 	case protocol.OpExecutionUpdate, protocol.OpExecutionEnd:
 		current, ok := causalRegisterWinner(state.registers[field], node)
@@ -286,6 +312,12 @@ func reduceExecution(node *operationNode, state *reducerState) *Rejection {
 				execution.Status = "ended"
 			}
 			endedAt := node.context.CreatedAt
+			if payload.AssertedEndedAt != nil {
+				if node.context.Operation.Import == nil || *payload.AssertedEndedAt <= 0 {
+					return rejectionForPayload(node, fmt.Errorf("asserted execution end requires imported positive Unix seconds"), "execution payload is invalid")
+				}
+				endedAt = *payload.AssertedEndedAt
+			}
 			execution.EndedAt = &endedAt
 		}
 	}
@@ -322,6 +354,12 @@ func reduceAgentSession(node *operationNode, state *reducerState) *Rejection {
 			session.Status = "active"
 		}
 		startedAt := node.context.CreatedAt
+		if payload.AssertedStartedAt != nil {
+			if node.context.Operation.Import == nil || *payload.AssertedStartedAt <= 0 {
+				return rejectionForPayload(node, fmt.Errorf("asserted session start requires imported positive Unix seconds"), "agent session payload is invalid")
+			}
+			startedAt = *payload.AssertedStartedAt
+		}
 		session.StartedAt = &startedAt
 		session.Transcript = cloneArtifactPointer(payload.Transcript)
 	case protocol.OpSessionUpdate, protocol.OpSessionEnd:
@@ -344,6 +382,12 @@ func reduceAgentSession(node *operationNode, state *reducerState) *Rejection {
 				session.Status = "ended"
 			}
 			endedAt := node.context.CreatedAt
+			if payload.AssertedEndedAt != nil {
+				if node.context.Operation.Import == nil || *payload.AssertedEndedAt <= 0 {
+					return rejectionForPayload(node, fmt.Errorf("asserted session end requires imported positive Unix seconds"), "agent session payload is invalid")
+				}
+				endedAt = *payload.AssertedEndedAt
+			}
 			session.EndedAt = &endedAt
 		}
 	}
