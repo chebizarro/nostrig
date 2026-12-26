@@ -1844,8 +1844,11 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 			if err == errUnwrapTimeout {
 				return true
 			}
-			if err == nil {
-				_, err = journal.incomingEvents(&event, true)
+			// A signer timeout is retryable, so keep the durable incoming event.
+			// Every terminal outcome must release it: malformed historical wraps
+			// are not commands and must not hold readiness red forever.
+			if _, removeErr := journal.incomingEvents(&event, true); removeErr != nil {
+				err = errors.Join(err, removeErr)
 			}
 			if err != nil && ctx.Err() == nil {
 				select {
