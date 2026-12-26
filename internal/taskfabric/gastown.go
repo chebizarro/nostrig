@@ -513,13 +513,9 @@ func applyExecutionUpdate(issue *beadspb.Issue, params map[string]any, actor str
 	} else if status == "running" && issue.Status != beadspb.Status_STATUS_CLOSED {
 		issue.Status = beadspb.Status_STATUS_IN_PROGRESS
 	}
-	if status == "completed" {
-		if issue.Review == nil {
-			issue.Review = &beadspb.Review{}
-		}
-		issue.Review.Required = true
-		issue.Review.State = "requested"
-	}
+	// Completing an attempt does not request review. Review is requested explicitly, for flagged
+	// or protected-class work (fleet policy P0.2); an implicit request here had no requirements,
+	// so dual-write refused it and the attempt could never finish.
 	if attempt.AgentSession != "" {
 		for _, session := range issue.AgentSessions {
 			if session == nil || session.Id != attempt.AgentSession {
