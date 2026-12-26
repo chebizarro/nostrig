@@ -16,6 +16,8 @@ import (
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 )
 
+var errUnwrapTimeout = errors.New("command unwrap deadline exceeded")
+
 const (
 	requestIDConflictCode   = -32010
 	replayExpiredCode       = -32011
@@ -40,6 +42,8 @@ type commandProcessor struct {
 	verify         serveVerifier
 	now            func() time.Time
 	phaseHook      func(CommandPhase)
+	delivery       *responseDelivery
+	timeout        time.Duration
 	responseHook   func(*gonostr.Event)
 	replayHook     func()
 	processHook    func(*gonostr.Event, time.Duration)
@@ -58,6 +62,51 @@ func (p *commandProcessor) Replay(ctx context.Context, source *gonostr.Event) er
 }
 
 func (p *commandProcessor) process(ctx context.Context, source *gonostr.Event, replay bool) (processErr error) {
+	started := time.Now()
+	defer func() {
+		if processErr == nil && source != nil && p.processHook != nil && p.delivery == nil {
+			p.processHook(source, time.Since(started))
+		}
+	}()
+	if source == nil {
+		return nil
+	}
+	verify := p.verify
+	if verify == nil {
+		verify = func(event *gonostr.Event) bool { return casnostr.VerifyEvent((*casnostr.Event)(event)) }
+	}
+	if !verify(source) {
+		p.report("verify", fmt.Errorf("invalid event id or signature"), source)
+		return nil
+	}
+	command := source
+	wrapped := isContextVMGiftWrap(source.Kind)
+	if wrapped {
+		unwrapCtx := ctx
+		var cancel context.CancelFunc = func() {}
+		if p.timeout > 0 {
+			unwrapCtx, cancel = context.WithTimeout(ctx, p.timeout)
+		}
+		inner, err := p.unwrap(unwrapCtx, p.contextSigner, source)
+		timeout := unwrapCtx.Err()
+		cancel()
+		if err != nil && (errors.Is(timeout, context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)) {
+			p.report("unwrap", errUnwrapTimeout, source)
+			return errUnwrapTimeout
+		}
+		if err != nil {
+			p.report("unwrap", err, source)
+			return nil
+		}
+		command = inner
+	}
+	if err := validateIntentEvent(command, p.handler.Recipient, verify, wrapped); err != nil {
+		p.report("validate_intent", err, command)
+		return nil
+	}
+	// Serialize canonical mutation execution, not signer-dependent ingress
+	// or response delivery. Signing that is part of a mutation's commit
+	// protocol remains ordered with that mutation and has an RPC deadline.
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !replay && source != nil {
@@ -81,36 +130,6 @@ func (p *commandProcessor) process(ctx context.Context, source *gonostr.Event, r
 				p.processedOrder = p.processedOrder[:len(p.processedOrder)-1]
 			}
 		}()
-	}
-	started := time.Now()
-	defer func() {
-		if processErr == nil && source != nil && p.processHook != nil {
-			p.processHook(source, time.Since(started))
-		}
-	}()
-	if source == nil {
-		return nil
-	}
-	if p.verify == nil {
-		p.verify = func(event *gonostr.Event) bool { return casnostr.VerifyEvent((*casnostr.Event)(event)) }
-	}
-	if !p.verify(source) {
-		p.report("verify", fmt.Errorf("invalid event id or signature"), source)
-		return nil
-	}
-	command := source
-	wrapped := isContextVMGiftWrap(source.Kind)
-	if wrapped {
-		inner, err := p.unwrap(ctx, p.contextSigner, source)
-		if err != nil {
-			p.report("unwrap", err, source)
-			return nil
-		}
-		command = inner
-	}
-	if err := validateIntentEvent(command, p.handler.Recipient, p.verify, wrapped); err != nil {
-		p.report("validate_intent", err, command)
-		return nil
 	}
 	return p.processCommand(ctx, source, command, wrapped)
 }
@@ -190,6 +209,10 @@ func (p *commandProcessor) processTransientCommand(ctx context.Context, command 
 	if p.responseHook != nil {
 		p.responseHook(response)
 	}
+	if p.delivery != nil {
+		p.delivery.enqueue(&CommandRecord{Command: *command, Source: *command, Wrapped: wrapped, ResponseDraft: response})
+		return nil
+	}
 	outbound, err := p.prepareResponse(ctx, wrapped, command, response)
 	if err != nil {
 		return err
@@ -201,20 +224,8 @@ func (p *commandProcessor) processTransientCommand(ctx context.Context, command 
 }
 
 func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord) error {
-	if record.Response != nil {
-		if err := p.publishStored(ctx, record); err != nil {
-			return err
-		}
-		if p.journal != nil && record.Phase != CommandComplete {
-			if _, err := p.journal.Complete(record.EventID, p.timeNow()); err != nil {
-				return fmt.Errorf("complete durable command: %w", err)
-			}
-			p.hook(CommandComplete)
-		}
-		if err := p.releaseCompletedBundle(record); err != nil {
-			return err
-		}
-		return nil
+	if record.Response != nil || record.ResponseDraft != nil {
+		return p.deliver(ctx, record)
 	}
 
 	var response *gonostr.Event
@@ -250,35 +261,53 @@ func (p *commandProcessor) runRecord(ctx context.Context, record *CommandRecord)
 	if p.responseHook != nil {
 		p.responseHook(response)
 	}
-	outbound, err := p.prepareResponse(ctx, record.Wrapped, &record.Command, response)
-	if err != nil {
-		return err
-	}
-	record.Response = outbound
-	record.ResponseJSON = response.Content
-	record.Phase = CommandResponsePending
+	record.ResponseDraft = response
 	if p.journal != nil {
-		var saved *CommandRecord
-		saved, err = p.journal.SaveResponse(record.EventID, outbound, response.Content, p.timeNow())
+		record, err = p.journal.saveResponseDraft(record.EventID, response, p.timeNow())
 		if err != nil {
-			return fmt.Errorf("cache durable response: %w", err)
+			return fmt.Errorf("cache durable response draft: %w", err)
 		}
-		record = saved
 		p.hook(CommandResponsePending)
+	}
+	return p.deliver(ctx, record)
+}
+
+func (p *commandProcessor) deliver(ctx context.Context, record *CommandRecord) error {
+	if p.delivery != nil {
+		p.delivery.enqueue(record)
+		return nil
+	}
+	return p.deliverResponse(ctx, record)
+}
+
+func (p *commandProcessor) deliverResponse(ctx context.Context, record *CommandRecord) error {
+	if record.Response == nil {
+		draft := cloneNostrEvent(*record.ResponseDraft)
+		outbound, err := p.prepareResponse(ctx, record.Wrapped, &record.Command, &draft)
+		if err != nil {
+			return err
+		}
+		if p.journal != nil && record.EventID != "" {
+			saved, err := p.journal.SaveResponse(record.EventID, outbound, draft.Content, p.timeNow())
+			if err != nil {
+				return fmt.Errorf("cache wrapped response: %w", err)
+			}
+			*record = *saved
+		} else {
+			record.Response = outbound
+		}
 	}
 	if err := p.publishStored(ctx, record); err != nil {
 		return err
 	}
-	if p.journal != nil {
+	if p.journal != nil && record.EventID != "" && record.Phase != CommandComplete {
 		if _, err := p.journal.Complete(record.EventID, p.timeNow()); err != nil {
 			return fmt.Errorf("complete durable command: %w", err)
 		}
+		record.Phase = CommandComplete
 		p.hook(CommandComplete)
-		if err := p.releaseCompletedBundle(record); err != nil {
-			return err
-		}
 	}
-	return nil
+	return p.releaseCompletedBundle(record)
 }
 
 func (p *commandProcessor) releaseCompletedBundle(record *CommandRecord) error {
@@ -330,6 +359,11 @@ func mutationMethod(command *gonostr.Event) bool {
 }
 
 func (p *commandProcessor) prepareResponse(ctx context.Context, wrapped bool, command, response *gonostr.Event) (*gonostr.Event, error) {
+	if p.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.timeout)
+		defer cancel()
+	}
 	if wrapped {
 		outer, err := p.wrap(ctx, p.contextSigner, command.PubKey.Hex(), response)
 		if err != nil {
@@ -346,6 +380,11 @@ func (p *commandProcessor) prepareResponse(ctx context.Context, wrapped bool, co
 }
 
 func (p *commandProcessor) publishStored(ctx context.Context, record *CommandRecord) error {
+	if p.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.timeout)
+		defer cancel()
+	}
 	if record == nil || record.Response == nil {
 		return fmt.Errorf("cached response is missing")
 	}
@@ -372,6 +411,10 @@ func (p *commandProcessor) publishProtocolError(ctx context.Context, command *go
 	response, err := newContextVMResponseEvent(command, request, body, p.timeNow())
 	if err != nil {
 		return err
+	}
+	if p.delivery != nil {
+		p.delivery.enqueue(&CommandRecord{Command: *command, Source: *command, Wrapped: wrapped, ResponseDraft: response})
+		return nil
 	}
 	outbound, err := p.prepareResponse(ctx, wrapped, command, response)
 	if err != nil {
@@ -409,6 +452,9 @@ func repairPendingCommands(ctx context.Context, processor *commandProcessor, jou
 		return err
 	}
 	for _, record := range pending {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := processor.Resume(ctx, record); err != nil {
 			return err
 		}
@@ -492,6 +538,9 @@ func processCommandBackfillWhere(ctx context.Context, processor *commandProcesso
 		return ordered[i].ID.Hex() < ordered[k].ID.Hex()
 	})
 	for _, event := range ordered {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !admit(event) {
 			continue
 		}

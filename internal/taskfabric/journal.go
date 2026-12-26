@@ -22,7 +22,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
-const commandJournalVersion = 6
+const commandJournalVersion = 7
 
 const defaultCommandRetention = 30 * 24 * time.Hour
 
@@ -160,6 +160,7 @@ type CommandRecord struct {
 	Source               gonostr.Event                      `json:"source"`
 	Command              gonostr.Event                      `json:"command"`
 	Response             *gonostr.Event                     `json:"response,omitempty"`
+	ResponseDraft        *gonostr.Event                     `json:"response_draft,omitempty"`
 	ResponseJSON         string                             `json:"response_json,omitempty"`
 	MutationBundle       *MutationBundle                    `json:"mutation_bundle,omitempty"`
 	BundleFingerprint    string                             `json:"bundle_fingerprint,omitempty"`
@@ -192,6 +193,7 @@ type commandJournalDisk struct {
 	RejectBefore      time.Time                     `json:"reject_before,omitempty"`
 	Cursor            CommandCursor                 `json:"cursor"`
 	GiftWrapCursor    CommandCursor                 `json:"gift_wrap_cursor,omitempty"`
+	IncomingEvents    map[string]gonostr.Event      `json:"incoming_events,omitempty"`
 	Commands          []*CommandRecord              `json:"commands"`
 	IntakeConversions []IntakeConversionReservation `json:"intake_conversions,omitempty"`
 }
@@ -743,6 +745,14 @@ func (j *CommandJournal) SaveWorkflowError(eventID string, expectedPhase Command
 }
 
 func (j *CommandJournal) SaveResponse(eventID string, response *gonostr.Event, responseJSON string, now time.Time) (*CommandRecord, error) {
+	return j.saveResponse(eventID, response, responseJSON, now, false)
+}
+
+func (j *CommandJournal) saveResponseDraft(eventID string, response *gonostr.Event, now time.Time) (*CommandRecord, error) {
+	return j.saveResponse(eventID, response, response.Content, now, true)
+}
+
+func (j *CommandJournal) saveResponse(eventID string, response *gonostr.Event, responseJSON string, now time.Time, draft bool) (*CommandRecord, error) {
 	if response == nil {
 		return nil, fmt.Errorf("response event is required")
 	}
@@ -770,6 +780,12 @@ func (j *CommandJournal) SaveResponse(eventID string, response *gonostr.Event, r
 	if expected == CommandAuxiliaryQuorum && len(record.MutationBundles) > 1 && !record.GroupComplete {
 		return nil, fmt.Errorf("command %s linked mutation group is incomplete", eventID)
 	}
+	if !draft && record.Response != nil && record.ResponseJSON == responseJSON && (record.Phase == CommandResponsePending || record.Phase == CommandComplete) {
+		return cloneCommandRecord(record), nil
+	}
+	if !draft && record.Phase == CommandResponsePending && record.ResponseDraft != nil {
+		expected = CommandResponsePending
+	}
 	if record.Phase != expected {
 		if record.Phase == CommandResponsePending && record.Response != nil && record.Response.ID == response.ID && record.ResponseJSON == responseJSON {
 			return cloneCommandRecord(record), nil
@@ -777,7 +793,12 @@ func (j *CommandJournal) SaveResponse(eventID string, response *gonostr.Event, r
 		return nil, &CommandPhaseConflictError{EventID: eventID, Expected: expected, Actual: record.Phase}
 	}
 	copy := cloneNostrEvent(*response)
-	record.Response = &copy
+	if draft {
+		record.ResponseDraft = &copy
+	} else {
+		record.Response = &copy
+		record.ResponseDraft = nil
+	}
 	record.ResponseJSON = responseJSON
 	record.Phase = CommandResponsePending
 	record.UpdatedAt = now.UTC()
@@ -883,6 +904,34 @@ func (j *CommandJournal) markBundleReleasedLocked(disk *commandJournalDisk, reco
 		return nil, err
 	}
 	return cloneCommandRecord(record), nil
+}
+
+// incomingEvents stages verified transport events before advancing the cursor.
+func (j *CommandJournal) incomingEvents(event *gonostr.Event, remove bool) (map[string]gonostr.Event, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	unlock, err := j.lockFile()
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	disk, err := j.loadLocked()
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return disk.IncomingEvents, nil
+	}
+	id := event.ID.Hex()
+	if remove {
+		delete(disk.IncomingEvents, id)
+	} else {
+		if disk.IncomingEvents == nil {
+			disk.IncomingEvents = make(map[string]gonostr.Event)
+		}
+		disk.IncomingEvents[id] = cloneNostrEvent(*event)
+	}
+	return nil, j.file.Store(disk)
 }
 
 func (j *CommandJournal) Pending() ([]*CommandRecord, error) {
@@ -1119,6 +1168,11 @@ func (j *CommandJournal) loadLocked() (commandJournalDisk, error) {
 		}
 		disk.Version = commandJournalVersion
 	}
+	// V7 adds staged transport events and unsigned drafts. An old binary
+	// must refuse a V7 file rather than mistake a draft for an unrun command.
+	if disk.Version == 6 {
+		disk.Version = commandJournalVersion
+	}
 	if disk.Version != commandJournalVersion {
 		return commandJournalDisk{}, fmt.Errorf("unsupported command journal version %d", disk.Version)
 	}
@@ -1342,6 +1396,10 @@ func cloneCommandRecord(record *CommandRecord) *CommandRecord {
 		return nil
 	}
 	out := *record
+	if record.ResponseDraft != nil {
+		draft := cloneNostrEvent(*record.ResponseDraft)
+		out.ResponseDraft = &draft
+	}
 	out.RequestID = append(json.RawMessage(nil), record.RequestID...)
 	out.CommandEventIDs = append([]string(nil), record.CommandEventIDs...)
 	out.SourceEventIDs = append([]string(nil), record.SourceEventIDs...)

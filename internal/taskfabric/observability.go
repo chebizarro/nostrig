@@ -74,18 +74,21 @@ type serviceObserver struct {
 	mu sync.RWMutex
 	wg sync.WaitGroup
 
-	startedAt      time.Time
-	heartbeat      time.Time
-	checks         map[string]readinessCheck
-	requiredRelays []string
-	requiredQuorum int
-	outboxCritical int
-	relays         []relayDiagnostic
-	outbox         nip34.PublisherSnapshot
-	counters       observerCounters
-	histograms     map[string]*latencyHistogram
-	lastProcessed  observedEvent
-	lastPublished  observedEvent
+	startedAt       time.Time
+	heartbeat       time.Time
+	checks          map[string]readinessCheck
+	requiredRelays  []string
+	requiredQuorum  int
+	outboxCritical  int
+	relays          []relayDiagnostic
+	outbox          nip34.PublisherSnapshot
+	counters        observerCounters
+	histograms      map[string]*latencyHistogram
+	lastProcessed   observedEvent
+	pendingCommands int
+	pendingSince    time.Time
+	progressTimeout time.Duration
+	lastPublished   observedEvent
 	// authorization is the redacted signed-grant posture. It holds mode,
 	// repository coordinates, completeness, and counts only: never a grant
 	// payload, a delegated key, ciphertext, or a secret.
@@ -483,13 +486,41 @@ func newServeLogger() *slog.Logger {
 	return slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 }
 
+func (o *serviceObserver) addPending(delta int) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.pendingCommands == 0 && delta > 0 {
+		o.pendingSince = time.Now()
+	}
+	o.pendingCommands += delta
+}
+
+func (o *serviceObserver) progressCheckLocked() readinessCheck {
+	now := time.Now().UTC()
+	last := o.pendingSince
+	if o.lastProcessed.At.After(last) {
+		last = o.lastProcessed.At
+	}
+	check := readinessCheck{OK: true, CheckedAt: now}
+	if o.pendingCommands > 0 && o.progressTimeout > 0 && now.Sub(last) >= o.progressTimeout {
+		check.OK, check.Reason = false, "pending_commands_without_progress"
+	}
+	return check
+}
+
+func (o *serviceObserver) checksLocked() map[string]readinessCheck {
+	checks := cloneChecks(o.checks)
+	checks["command_progress"] = o.progressCheckLocked()
+	return checks
+}
+
 func (o *serviceObserver) readyLocked() bool {
 	for _, name := range []string{"signer_connected", "relay_quorum_connected", "initial_backfill_complete", "durable_store_writable", "outbox_below_critical_threshold"} {
 		if !o.checks[name].OK {
 			return false
 		}
 	}
-	return true
+	return o.progressCheckLocked().OK
 }
 
 func (o *serviceObserver) handler() http.Handler {
@@ -504,6 +535,7 @@ func (o *serviceObserver) handler() http.Handler {
 func (o *serviceObserver) handleLive(w http.ResponseWriter, _ *http.Request) {
 	o.mu.RLock()
 	heartbeat := o.heartbeat
+	progress := o.progressCheckLocked()
 	o.mu.RUnlock()
 	live := time.Since(heartbeat) <= livenessStaleAfter
 	status := http.StatusOK
@@ -511,13 +543,13 @@ func (o *serviceObserver) handleLive(w http.ResponseWriter, _ *http.Request) {
 	if !live {
 		status, state = http.StatusServiceUnavailable, "stale"
 	}
-	writeJSON(w, status, map[string]any{"status": state, "heartbeat": heartbeat})
+	writeJSON(w, status, map[string]any{"status": state, "heartbeat": heartbeat, "command_progress": progress})
 }
 
 func (o *serviceObserver) handleReady(w http.ResponseWriter, _ *http.Request) {
 	o.mu.RLock()
 	ready := o.readyLocked()
-	checks := cloneChecks(o.checks)
+	checks := o.checksLocked()
 	o.mu.RUnlock()
 	status := http.StatusOK
 	state := "ready"
@@ -531,7 +563,7 @@ func (o *serviceObserver) handleDiagnostics(w http.ResponseWriter, _ *http.Reque
 	o.mu.RLock()
 	out := map[string]any{
 		"ready": o.readyLocked(), "uptime_seconds": time.Since(o.startedAt).Seconds(),
-		"checks": cloneChecks(o.checks), "required_relay_quorum": o.requiredQuorum,
+		"checks": o.checksLocked(), "pending_commands": o.pendingCommands, "required_relay_quorum": o.requiredQuorum,
 		"relays": append([]relayDiagnostic(nil), o.relays...), "outbox": o.outbox,
 		"counters": o.counters, "last_processed": o.lastProcessed, "last_published": o.lastPublished,
 		"authorization": o.authorization,
@@ -550,6 +582,8 @@ func (o *serviceObserver) handleMetrics(w http.ResponseWriter, _ *http.Request) 
 		histograms[name] = latencyHistogram{Count: h.Count, Sum: h.Sum, Buckets: append([]uint64(nil), h.Buckets...)}
 	}
 	ready := o.readyLocked()
+	stalled := !o.progressCheckLocked().OK
+	pending := o.pendingCommands
 	o.mu.RUnlock()
 
 	var b bytes.Buffer
@@ -590,6 +624,13 @@ func (o *serviceObserver) handleMetrics(w http.ResponseWriter, _ *http.Request) 
 	// is regenerated per scrape rather than held, because a persistent family
 	// would accumulate one stale series per event id and this endpoint's whole
 	// design is bounded cardinality.
+	gauge("nostrig_pending_commands", "Commands or responses awaiting processing.", float64(pending))
+	var stalledValue float64
+	if stalled {
+		stalledValue = 1
+	}
+	gauge("nostrig_command_progress_stalled", "Pending command work without recent progress.", stalledValue)
+
 	if !lastProcessed.At.IsZero() {
 		gauge("nostrig_last_processed_event_timestamp_seconds", "Unix time of the last processed event.", float64(lastProcessed.At.Unix()))
 		fmt.Fprintf(&b, "nostrig_last_processed_event_info{event_id=%s} 1\n", strconv.Quote(lastProcessed.ID))

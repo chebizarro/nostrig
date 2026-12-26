@@ -750,6 +750,7 @@ func newServeCmd() *cobra.Command {
 	var signedGrantRepos []string
 	var teamAuthMaxSkew time.Duration
 	var ackQuorum int
+	var signerTimeout, commandProgressTimeout time.Duration
 	var publishTimeout time.Duration
 	var retryBaseBackoff time.Duration
 	var retryMaxBackoff time.Duration
@@ -779,7 +780,13 @@ func newServeCmd() *cobra.Command {
 			return err
 		}
 		defer instanceLock.Close()
-		signer, _, err := signerFromOptions(cmd.Context(), signing, true)
+		if signerTimeout <= 0 || commandProgressTimeout <= 0 {
+			return fmt.Errorf("signer and command progress timeouts must be positive")
+		}
+		signer, _, err := cliapp.ResolveSigner(cmd.Context(), cliapp.SignerOptions{
+			PrivateKey: signing.privateKey, BunkerURL: signing.bunkerURL,
+			ClientSecretKey: signing.clientSecretKey, OperationTimeout: signerTimeout,
+		}, true)
 		if err != nil {
 			return err
 		}
@@ -870,6 +877,7 @@ func newServeCmd() *cobra.Command {
 			SyncNIP34Status: syncNIP34Status, QualityProject: resolvedQualityProject, QualityAuthors: trustedQualityAuthors, ObservabilityAddr: observabilityAddr, ObservabilityAllowExternal: observabilityAllowExternal,
 			OutboxCriticalThreshold: outboxCriticalThreshold, Authorization: authz, Publication: publication,
 			CommandJournalPath: journalPath, CommandRetention: commandRetention,
+			SignerTimeout: signerTimeout, CommandProgressTimeout: commandProgressTimeout,
 			HierarchyIndexPath:  strings.TrimSpace(hierarchyIndexPath),
 			TeamPolicyIndexPath: teamPolicyIndex,
 			SignedGrantRepositories: cleanStrings(append(append([]string(nil), signedGrantRepos...),
@@ -905,6 +913,8 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().DurationVar(&commandRetention, "command-retention", 30*24*time.Hour,
 		"Completed-command response retention and replay age limit (raised to 24h if shorter: a restart re-scans that much gift-wrap history)")
 	cmd.Flags().StringVar(&instanceLockPath, "instance-lock", strings.TrimSpace(envutil.Get("MANIFEST_INSTANCE_LOCK")), "Exclusive local lock file preventing duplicate active instances")
+	cmd.Flags().DurationVar(&signerTimeout, "signer-timeout", taskfabric.DefaultSignerTimeout, "Deadline for each remote signer operation")
+	cmd.Flags().DurationVar(&commandProgressTimeout, "command-progress-timeout", taskfabric.DefaultCommandProgressTimeout, "Readiness fails when pending commands make no progress for this long")
 	cmd.Flags().DurationVar(&publishTimeout, "relay-publish-timeout", 10*time.Second, "Per-relay publication timeout")
 	cmd.Flags().DurationVar(&retryBaseBackoff, "relay-retry-base", time.Second, "Initial relay retry backoff")
 	cmd.Flags().DurationVar(&retryMaxBackoff, "relay-retry-max", time.Minute, "Maximum relay retry backoff")
