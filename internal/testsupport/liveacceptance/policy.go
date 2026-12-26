@@ -58,15 +58,25 @@ type PolicyEvidence struct {
 // resolved by author, so a policy signed by anyone else is not policy for this
 // repository at all.
 func PublishCoordinationPolicy(ctx context.Context, relays []string, owner Actor, repository string, spec CoordinationPolicySpec) (PolicyEvidence, error) {
+	if owner.Signer == nil {
+		return PolicyEvidence{}, errors.New("a signing owner is required to publish policy")
+	}
+	return PublishCoordinationPolicyAs(ctx, relays, owner.Signer, owner.PubKey, repository, spec)
+}
+
+// PublishCoordinationPolicyAs is PublishCoordinationPolicy for any owner signer,
+// including Signet/NIP-46, whose key never leaves the bunker.
+func PublishCoordinationPolicyAs(ctx context.Context, relays []string, signer manifestnostr.Signer, ownerPubKey, repository string, spec CoordinationPolicySpec) (PolicyEvidence, error) {
 	if ctx == nil {
 		return PolicyEvidence{}, errors.New("context is required")
 	}
 	if len(cleanPolicyList(relays)) == 0 {
 		return PolicyEvidence{}, errors.New("at least one relay is required to publish policy")
 	}
-	if owner.Signer == nil {
+	if signer == nil {
 		return PolicyEvidence{}, errors.New("a signing owner is required to publish policy")
 	}
+	owner := struct{ PubKey string }{ownerPubKey}
 	repository = strings.TrimSpace(repository)
 	coordinate, err := manifestnostr.ParseRepositoryAddress(repository)
 	if err != nil {
@@ -141,10 +151,10 @@ func PublishCoordinationPolicy(ctx context.Context, relays []string, owner Actor
 	}
 	publishCtx, cancel := withDefaultTimeout(ctx, DefaultRelayTimeout)
 	defer cancel()
-	if err := owner.Signer.SignEvent(publishCtx, event); err != nil {
+	if err := signer.SignEvent(publishCtx, event); err != nil {
 		return PolicyEvidence{}, fmt.Errorf("sign policy for %s: %w", repository, err)
 	}
-	if _, err := manifestnostr.NewPublisher().Publish(publishCtx, relays, owner.Signer, []*gonostr.Event{event}); err != nil {
+	if _, err := manifestnostr.NewPublisher().Publish(publishCtx, relays, signer, []*gonostr.Event{event}); err != nil {
 		return PolicyEvidence{}, fmt.Errorf("publish policy for %s: %w", repository, err)
 	}
 	return PolicyEvidence{
