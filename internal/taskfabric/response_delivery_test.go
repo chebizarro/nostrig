@@ -79,6 +79,18 @@ func TestBlockedResponseDoesNotBlockMutationsAndIsRetried(t *testing.T) {
 			t.Fatalf("timed out waiting for %s", label)
 		}
 	}
+	awaitInactive := func(key string) {
+		t.Helper()
+		p.delivery.mu.Lock()
+		for p.delivery.active[key] {
+			changed := p.delivery.changed
+			p.delivery.mu.Unlock()
+			await(changed, "delivery completion")
+			p.delivery.mu.Lock()
+		}
+		p.delivery.mu.Unlock()
+	}
+
 	assertResponse := func(task string) {
 		t.Helper()
 		select {
@@ -108,6 +120,7 @@ func TestBlockedResponseDoesNotBlockMutationsAndIsRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertResponse("later-task")
+	awaitInactive(f.inner[second.ID.Hex()].ID.Hex())
 	await(signer.timedOut, "Encrypt deadline")
 
 	pending, err := journal.Pending()
@@ -145,16 +158,12 @@ func TestBlockedResponseDoesNotBlockMutationsAndIsRetried(t *testing.T) {
 
 	close(signer.recovered)
 	assertResponse("blocked-task")
-	// The publisher signals before durable completion; wait for the worker's
-	// completion notification, not an arbitrary interval.
-	p.delivery.mu.Lock()
-	for len(p.delivery.active) != 0 {
-		changed := p.delivery.changed
-		p.delivery.mu.Unlock()
-		await(changed, "delivery completion")
-		p.delivery.mu.Lock()
+	awaitInactive(f.inner[first.ID.Hex()].ID.Hex())
+	select {
+	case duplicate := <-published:
+		t.Fatalf("unexpected duplicate response: %s", duplicate)
+	default:
 	}
-	p.delivery.mu.Unlock()
 	assertReady(http.StatusOK)
 	if got := f.ledger.taskRevision("blocked-task"); got != firstRevision {
 		t.Fatalf("delivery retry changed the task revision: got %s, want %s", got, firstRevision)
