@@ -1,0 +1,127 @@
+diff --git a/nip46/client.go b/nip46/client.go
+index abf6114..f225485 100644
+--- a/nip46/client.go
++++ b/nip46/client.go
+@@ -36,7 +36,7 @@ type BunkerClient struct {
+ 	onAuth          func(string)
+ 
+ 	// memoized
+-	getPublicKeyResponse nostr.PubKey
++	getPublicKeyResponse atomic.Pointer[nostr.PubKey]
+ 
+ 	// SkipSignatureCheck can be set if you don't want to double-check incoming signatures
+ 	SkipSignatureCheck bool
+@@ -51,13 +51,35 @@ func ConnectBunker(
+ 	pool *nostr.Pool,
+ 	onAuth func(string),
+ ) (*BunkerClient, error) {
+-	parsed, err := ParseBunkerInput(ctx, bunkerURLOrNIP05)
++	return ConnectBunkerWithStartupContext(ctx, ctx, clientSecretKey, bunkerURLOrNIP05, pool, onAuth)
++}
++
++// ConnectBunkerWithStartupContext bounds setup independently of the reply subscription.
++func ConnectBunkerWithStartupContext(
++	ctx, startup context.Context,
++	clientSecretKey nostr.SecretKey,
++	bunkerURLOrNIP05 string,
++	pool *nostr.Pool,
++	onAuth func(string),
++) (*BunkerClient, error) {
++	parsed, err := ParseBunkerInput(startup, bunkerURLOrNIP05)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("invalid bunker: %w", err)
+ 	}
+ 
+-	bunker := NewBunker(
+-		ctx,
++	session, cancel := context.WithCancel(ctx)
++	connected := false
++	defer func() {
++		if !connected {
++			cancel()
++		}
++	}()
++	if pool == nil {
++		pool = nostr.NewPool()
++		context.AfterFunc(session, func() { pool.Close("bunker session ended") })
++	}
++	bunker := newBunker(
++		session, startup,
+ 		clientSecretKey,
+ 		parsed.HostPubKey,
+ 		parsed.Relays,
+@@ -65,7 +87,11 @@ func ConnectBunker(
+ 		onAuth,
+ 	)
+ 
+-	_, err = bunker.RPC(ctx, "connect", []string{nostr.HexEncodeToString(parsed.HostPubKey[:]), parsed.Secret})
++	if err := startup.Err(); err != nil {
++		return nil, err
++	}
++	_, err = bunker.RPC(startup, "connect", []string{nostr.HexEncodeToString(parsed.HostPubKey[:]), parsed.Secret})
++	connected = err == nil
+ 	return bunker, err
+ }
+ 
+@@ -120,6 +146,10 @@ func NewBunker(
+ 	pool *nostr.Pool,
+ 	onAuth func(string),
+ ) *BunkerClient {
++	return newBunker(ctx, ctx, clientSecretKey, targetPublicKey, relays, pool, onAuth)
++}
++
++func newBunker(ctx, startup context.Context, clientSecretKey [32]byte, targetPublicKey nostr.PubKey, relays []string, pool *nostr.Pool, onAuth func(string)) *BunkerClient {
+ 	if pool == nil {
+ 		pool = nostr.NewPool()
+ 	}
+@@ -185,14 +215,17 @@ func NewBunker(
+ 
+ 	// attempt switch_relays once every 10 times
+ 	if now%10 == 0 {
+-		swctx, cancel := context.WithTimeout(ctx, time.Second*3)
++		swctx, cancel := context.WithTimeout(startup, time.Second*3)
+ 		if newRelays, _ := bunker.SwitchRelays(swctx); newRelays != nil {
+-			bunker = NewBunker(ctx, clientSecretKey, targetPublicKey, newRelays, pool, func(string) {})
++			bunker = newBunker(ctx, startup, clientSecretKey, targetPublicKey, newRelays, pool, func(string) {})
+ 		}
+ 		cancel()
+ 	}
+ 
+-	<-eosed
++	select {
++	case <-eosed:
++	case <-startup.Done():
++	}
+ 
+ 	return bunker
+ }
+@@ -215,8 +248,8 @@ func (bunker *BunkerClient) SwitchRelays(ctx context.Context) ([]string, error)
+ }
+ 
+ func (bunker *BunkerClient) GetPublicKey(ctx context.Context) (nostr.PubKey, error) {
+-	if bunker.getPublicKeyResponse != nostr.ZeroPK {
+-		return bunker.getPublicKeyResponse, nil
++	if pk := bunker.getPublicKeyResponse.Load(); pk != nil {
++		return *pk, nil
+ 	}
+ 	resp, err := bunker.RPC(ctx, "get_public_key", []string{})
+ 	if err != nil {
+@@ -228,7 +261,7 @@ func (bunker *BunkerClient) GetPublicKey(ctx context.Context) (nostr.PubKey, err
+ 		return nostr.ZeroPK, err
+ 	}
+ 
+-	bunker.getPublicKeyResponse = pk
++	bunker.getPublicKeyResponse.Store(&pk)
+ 	return pk, nil
+ }
+ 
+@@ -313,7 +346,8 @@ func (bunker *BunkerClient) RPC(ctx context.Context, method string, params []str
+ 		return "", fmt.Errorf("failed to sign request event: %w", err)
+ 	}
+ 
+-	dispatcher := make(chan Response)
++	// A reply can race RPC cancellation after the reader claims its listener.
++	dispatcher := make(chan Response, 1)
+ 	bunker.listeners.Store(id, dispatcher)
+ 	defer bunker.listeners.Delete(id)
+ 	relayConnectionWorked := make(chan struct{})

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	casnostr "git.sharegap.net/cascadia/cascadia-go/nostr"
 	"github.com/chebizarro/nostrig/internal/envutil"
@@ -20,9 +21,10 @@ import (
 // command does, so a secret can never appear in a bd command line or in shell
 // history.
 type SignerOptions struct {
-	PrivateKey      string
-	BunkerURL       string
-	ClientSecretKey string
+	PrivateKey       string
+	BunkerURL        string
+	ClientSecretKey  string
+	OperationTimeout time.Duration
 }
 
 // ResolveSigner selects exactly one signing identity.
@@ -62,7 +64,7 @@ func ResolveSigner(ctx context.Context, options SignerOptions, required bool) (n
 		if err != nil {
 			return nil, false, err
 		}
-		signer, err := nip34.ConnectNIP46Signer(ctx, bunkerURL, clientSecretKey)
+		signer, err := nip34.ConnectNIP46SignerWithTimeout(ctx, bunkerURL, clientSecretKey, options.OperationTimeout)
 		if err != nil {
 			return nil, false, err
 		}
