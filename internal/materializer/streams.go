@@ -107,6 +107,9 @@ func projectStreams(task *protocol.TaskStateV3, streams appendStreams, nodes map
 			return err
 		}
 		createdAt := entry.Version.CreatedAt
+		if payload.AssertedCreatedAt != nil {
+			createdAt = *payload.AssertedCreatedAt
+		}
 		// The actor the checkpoint names, or the signer when it named none.
 		// Under dual-write the signer is the coordinator, so deriving the actor
 		// from it would attribute every agent's checkpoint to the service.

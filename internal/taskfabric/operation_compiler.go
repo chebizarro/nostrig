@@ -136,12 +136,20 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 	suppressV2Lifecycle := protocolDelta != nil && (protocolDelta.Lifecycle != nil || protocolDelta.Delete != nil && protocolDelta.Delete.Action == TaskDeletePurge)
 	if !suppressV2Lifecycle {
 		if intent.Current.Status != desiredStatus || intent.Current.StatusCategory != desiredCategory || intent.Current.StatusReason != intent.Desired.StatusReason {
-			payload, _ := json.Marshal(materializer.LifecycleTransitionPayload{
+			lifecycle := materializer.LifecycleTransitionPayload{
 				Status: desiredStatus, StatusCategory: desiredCategory, Reason: intent.Desired.StatusReason,
 				// Why the task closed, which the V2 document records apart from
 				// why it is in its current status.
 				CloseReason: intent.Desired.CloseReason,
-			})
+			}
+			if intent.Current.ID == "" && intent.Import != nil {
+				lifecycle.AssertedStartedAt = timestampPointer(intent.Desired.StartedAt)
+				lifecycle.AssertedClaimedAt = timestampPointer(intent.Desired.ClaimedAt)
+				lifecycle.AssertedBlockedAt = timestampPointer(intent.Desired.BlockedAt)
+				lifecycle.AssertedReviewedAt = timestampPointer(intent.Desired.ReviewedAt)
+				lifecycle.AssertedClosedAt = timestampPointer(intent.Desired.ClosedAt)
+			}
+			payload, _ := json.Marshal(lifecycle)
 			op := base(protocol.OpLifecycleTransition)
 			op.Value = payload
 			operations = append(operations, op)
@@ -281,7 +289,7 @@ func CompileTaskMutation(intent TaskMutationIntent) ([]protocol.Operation, error
 		operations = append(operations, dependencyOps...)
 	}
 
-	checkpointOps, err := compileCheckpoints(base, intent.Current.Checkpoints, intent.Desired.Checkpoints)
+	checkpointOps, err := compileCheckpoints(base, intent.Current.Checkpoints, intent.Desired.Checkpoints, intent.Current.ID == "" && intent.Import != nil)
 	if err != nil {
 		return nil, err
 	}
@@ -389,6 +397,14 @@ func timestampValue(value *timestamppb.Timestamp) (int64, bool) {
 		return 0, false
 	}
 	return value.AsTime().Unix(), true
+}
+
+func timestampPointer(value *timestamppb.Timestamp) *int64 {
+	seconds, ok := timestampValue(value)
+	if !ok {
+		return nil
+	}
+	return &seconds
 }
 
 func int64Value(value *int64) int64 {
@@ -698,7 +714,7 @@ func localDependencyTarget(value string) bool {
 	return err == nil && target.Kind == dependency.TargetLocalTask
 }
 
-func compileCheckpoints(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskCheckpointRecord, desired []*beadspb.Checkpoint) ([]protocol.Operation, error) {
+func compileCheckpoints(base func(protocol.OperationName) protocol.Operation, current []protocol.TaskCheckpointRecord, desired []*beadspb.Checkpoint, importedSeed bool) ([]protocol.Operation, error) {
 	existing := map[string]protocol.TaskCheckpointRecord{}
 	for _, checkpoint := range current {
 		existing[checkpoint.ID] = checkpoint
@@ -723,6 +739,9 @@ func compileCheckpoints(base func(protocol.OperationName) protocol.Operation, cu
 		}
 		payload := materializer.CheckpointAppendPayload{
 			ID: checkpoint.Id, Status: checkpoint.Status, Actor: checkpoint.Actor, Summary: checkpoint.Summary,
+		}
+		if importedSeed {
+			payload.AssertedCreatedAt = timestampPointer(checkpoint.CreatedAt)
 		}
 		for _, artifact := range checkpoint.Evidence {
 			payload.Evidence = append(payload.Evidence, protocolArtifact(artifact))

@@ -24,6 +24,9 @@ type CheckpointAppendPayload struct {
 	Actor    string                  `json:"actor,omitempty"`
 	Summary  string                  `json:"summary"`
 	Evidence []protocol.TaskArtifact `json:"evidence,omitempty"`
+	// AssertedCreatedAt preserves the source timestamp of an imported legacy
+	// checkpoint. It is accepted only on operations carrying import metadata.
+	AssertedCreatedAt *int64 `json:"asserted_created_at,omitempty"`
 }
 
 // LifecycleAction identifies one closed lifecycle transition variant.
@@ -57,6 +60,13 @@ type LifecycleTransitionPayload struct {
 	CloseReason   string `json:"close_reason,omitempty"`
 	DeferUntil    *int64 `json:"defer_until,omitempty"`
 	RelatedTaskID string `json:"related_task_id,omitempty"`
+	// Asserted lifecycle instants preserve the chronology of a deterministic
+	// legacy seed. They are accepted only on imported operations.
+	AssertedStartedAt  *int64 `json:"asserted_started_at,omitempty"`
+	AssertedClaimedAt  *int64 `json:"asserted_claimed_at,omitempty"`
+	AssertedBlockedAt  *int64 `json:"asserted_blocked_at,omitempty"`
+	AssertedReviewedAt *int64 `json:"asserted_reviewed_at,omitempty"`
+	AssertedClosedAt   *int64 `json:"asserted_closed_at,omitempty"`
 }
 
 // ClaimRequestPayload records a worker's non-authoritative claim request.

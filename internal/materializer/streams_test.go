@@ -128,3 +128,28 @@ func entryIDs(entries []AppendEntry) []string {
 	}
 	return ids
 }
+
+func TestImportedCheckpointPreservesAssertedCreatedAt(t *testing.T) {
+	asserted := int64(10)
+	payload := CheckpointAppendPayload{ID: "cp-import", Summary: "legacy", AssertedCreatedAt: &asserted}
+	ordinary := payloadEvent(t, "checkpoint-asserted-ordinary", 100, protocol.DomainTask, protocol.OpCheckpointAppend, payload)
+	requireCode(t, newTestMaterializer(t).Apply(ordinary, allowMutation()), CodeInvalidValue)
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported := testEvent(t, "checkpoint-asserted-imported", 100, protocol.Operation{
+		Domain: protocol.DomainTask, Op: protocol.OpCheckpointAppend, Value: raw,
+		Import: &protocol.ImportMetadata{BatchID: "legacy-batch", Source: "kind-30900", SourceID: "legacy-revision"},
+	})
+	m := newTestMaterializer(t)
+	requireStatus(t, m.Apply(imported, allowMutation()), StatusApplied)
+	snapshot, err := snapshotForReducerTest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Task.Checkpoints) != 1 || snapshot.Task.Checkpoints[0].CreatedAt == nil || *snapshot.Task.Checkpoints[0].CreatedAt != asserted {
+		t.Fatalf("imported checkpoint = %#v", snapshot.Task.Checkpoints)
+	}
+}

@@ -401,9 +401,6 @@ func TestLifecycleDAGConvergesAcrossEveryPermutation(t *testing.T) {
 	}
 }
 
-
-
-
 func TestPurgedTaskPreservesArtifactReferencesAndPurgedAt(t *testing.T) {
 	m := newTestMaterializer(t)
 	title := scalarSetEvent(t, "preserve-title", 1, "title", `"task"`)
@@ -440,5 +437,33 @@ func TestPurgedTaskPreservesArtifactReferencesAndPurgedAt(t *testing.T) {
 	}
 	if len(checkpoint.Task.Evidence) != 1 {
 		t.Fatalf("evidence = %d items, want 1 preserved", len(checkpoint.Task.Evidence))
+	}
+}
+
+func TestImportedLifecycleAssertionsPreserveLegacyChronology(t *testing.T) {
+	started, blocked := int64(10), int64(20)
+	payload := LifecycleTransitionPayload{
+		Status: "blocked", StatusCategory: protocol.StatusStarted,
+		AssertedStartedAt: &started, AssertedBlockedAt: &blocked,
+	}
+	ordinary := payloadEvent(t, "asserted-lifecycle-ordinary", 100, protocol.DomainTask, protocol.OpLifecycleTransition, payload)
+	requireCode(t, newTestMaterializer(t).Apply(ordinary, allowMutation()), CodeInvalidValue)
+
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported := testEvent(t, "asserted-lifecycle-imported", 100, protocol.Operation{
+		Domain: protocol.DomainTask, Op: protocol.OpLifecycleTransition, Value: raw,
+		Import: &protocol.ImportMetadata{BatchID: "legacy-batch", Source: "kind-30900", SourceID: "legacy-revision"},
+	})
+	m := newTestMaterializer(t)
+	requireStatus(t, m.Apply(imported, allowMutation()), StatusApplied)
+	snapshot, err := snapshotForReducerTest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Task.StartedAt == nil || *snapshot.Task.StartedAt != started || snapshot.Task.BlockedAt == nil || *snapshot.Task.BlockedAt != blocked {
+		t.Fatalf("imported chronology = started:%v blocked:%v", snapshot.Task.StartedAt, snapshot.Task.BlockedAt)
 	}
 }

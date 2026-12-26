@@ -691,6 +691,9 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 			at = time.Unix(checkpointTime.Unix()+1, 0).UTC()
 		}
 	}
+	if stored == nil && current != nil && current.Issue != nil {
+		alignLegacySeedCompatibility(desired)
+	}
 	alignRichLifecycleV2Projection(desired, decision.ProtocolDelta, at)
 	// A document that arrived with edge provenance -- an import carries the
 	// exporting repository's -- claims something the operation this
@@ -802,6 +805,47 @@ func (l *RelayLedger) prepareTaskMutationLocked(ctx context.Context, request Tas
 		}
 	}
 	return cloneMutationBundle(bundle), nil
+}
+
+func alignLegacySeedCompatibility(issue *beadspb.Issue) {
+	if issue == nil {
+		return
+	}
+	truncate := func(value **timestamppb.Timestamp) {
+		if *value != nil {
+			*value = timestamppb.New(time.Unix((*value).AsTime().Unix(), 0).UTC())
+		}
+	}
+	for _, value := range []**timestamppb.Timestamp{
+		&issue.Created, &issue.Updated, &issue.StartedAt, &issue.ClaimedAt,
+		&issue.BlockedAt, &issue.ReviewedAt, &issue.ClosedAt,
+	} {
+		truncate(value)
+	}
+	for _, checkpoint := range issue.Checkpoints {
+		if checkpoint != nil {
+			truncate(&checkpoint.CreatedAt)
+		}
+	}
+	sort.Strings(issue.Labels)
+	issue.Labels = compactStrings(issue.Labels)
+	sort.Strings(issue.Commits)
+	issue.Commits = compactStrings(issue.Commits)
+	sort.Strings(issue.PullRequests)
+	issue.PullRequests = compactStrings(issue.PullRequests)
+}
+
+func compactStrings(values []string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	output := values[:0]
+	for _, value := range values {
+		if len(output) == 0 || output[len(output)-1] != value {
+			output = append(output, value)
+		}
+	}
+	return output
 }
 
 func alignRichLifecycleV2Projection(issue *beadspb.Issue, delta *TaskProtocolDelta, at time.Time) {

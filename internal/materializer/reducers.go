@@ -98,6 +98,10 @@ func reduceCheckpoint(node *operationNode, state *reducerState) *Rejection {
 	if err := validateArtifacts(payload.Evidence); err != nil {
 		return rejectionForPayload(node, err, "invalid checkpoint evidence")
 	}
+	if payload.AssertedCreatedAt != nil && (node.context.Operation.Import == nil || *payload.AssertedCreatedAt <= 0) {
+		rejection := reject(CodeInvalidValue, false, "asserted checkpoint timestamp requires an imported operation and positive Unix seconds")
+		return &rejection
+	}
 	addStreamEntry(state.streams, StreamCheckpoint, node, canonical)
 	return nil
 }
@@ -118,6 +122,14 @@ func (m *TaskMaterializer) reduceLifecycle(node *operationNode, state *reducerSt
 	}
 	if err := validateLifecycleTransition(current, payload, node.context.CreatedAt); err != nil {
 		rejection := reject(CodeIllegalTransition, false, "%s payload: %v", node.context.Operation.Op, err)
+		return &rejection
+	}
+	if lifecycleAssertionsPresent(payload) && node.context.Operation.Import == nil {
+		rejection := reject(CodeInvalidValue, false, "asserted lifecycle timestamps require an imported operation")
+		return &rejection
+	}
+	if err := validateLifecycleAssertions(payload); err != nil {
+		rejection := reject(CodeInvalidValue, false, "%v", err)
 		return &rejection
 	}
 	applyRegisterEffects(state.registers, node, lifecycleEffects(node, payload, action))

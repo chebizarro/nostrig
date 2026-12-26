@@ -233,7 +233,35 @@ func lifecycleEffects(node *operationNode, payload LifecycleTransitionPayload, a
 	case LifecycleActionSupersede:
 		effects = append(effects, jsonEffect("superseded_by", payload.RelatedTaskID))
 	}
+	for _, asserted := range []struct {
+		field string
+		value *int64
+	}{
+		{"started_at", payload.AssertedStartedAt},
+		{"claimed_at", payload.AssertedClaimedAt},
+		{"blocked_at", payload.AssertedBlockedAt},
+		{"reviewed_at", payload.AssertedReviewedAt},
+		{"closed_at", payload.AssertedClosedAt},
+	} {
+		if asserted.value != nil {
+			effects = append(effects, jsonEffect(asserted.field, *asserted.value))
+		}
+	}
 	return effects
+}
+
+func lifecycleAssertionsPresent(payload LifecycleTransitionPayload) bool {
+	return payload.AssertedStartedAt != nil || payload.AssertedClaimedAt != nil ||
+		payload.AssertedBlockedAt != nil || payload.AssertedReviewedAt != nil || payload.AssertedClosedAt != nil
+}
+
+func validateLifecycleAssertions(payload LifecycleTransitionPayload) error {
+	for _, value := range []*int64{payload.AssertedStartedAt, payload.AssertedClaimedAt, payload.AssertedBlockedAt, payload.AssertedReviewedAt, payload.AssertedClosedAt} {
+		if value != nil && *value <= 0 {
+			return fmt.Errorf("asserted lifecycle timestamps require positive Unix seconds")
+		}
+	}
+	return nil
 }
 
 func transitionEffects(payload LifecycleTransitionPayload, createdAt int64) []registerEffect {

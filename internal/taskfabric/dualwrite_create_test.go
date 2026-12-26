@@ -321,3 +321,56 @@ func TestImportedDependencyProvenanceAndCountAreRestated(t *testing.T) {
 		t.Fatalf("an existing edge was re-authored: %#v", edge)
 	}
 }
+
+func TestExistingV2TaskSeedsExactDualWriteBaseline(t *testing.T) {
+	fixture := newDualWriteCreateFixture(t)
+	legacyAt := fixture.now.Add(-time.Hour)
+	startedAt := legacyAt.Add(10*time.Minute + 582*time.Millisecond)
+	blockedAt := legacyAt.Add(20*time.Minute + 141*time.Millisecond)
+	checkpointAt := legacyAt.Add(15*time.Minute + 777*time.Millisecond)
+	legacy := &beadspb.Issue{
+		Id: "legacy-task", Title: "legacy", Status: beadspb.Status_STATUS_BLOCKED,
+		Labels: []string{"zeta", "alpha"}, Created: timestamppb.New(legacyAt), Updated: timestamppb.New(blockedAt),
+		StartedAt: timestamppb.New(startedAt), BlockedAt: timestamppb.New(blockedAt),
+		Checkpoints: []*beadspb.Checkpoint{{Id: "cp-1", Actor: fixture.caller.Hex(), Status: "working", Summary: "legacy checkpoint", CreatedAt: timestamppb.New(checkpointAt)}},
+		Metadata:    &beadspb.Metadata{Custom: map[string]string{"nip34.repo_addr": fixture.repository}},
+		Repository:  fixture.repository,
+	}
+	event, err := nip34.BuildTaskStateEvent(legacy, fixture.recipient, legacyAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := fixture.handler.Ledger.(*RelayLedger)
+	if err := ledger.Signer.SignEvent(context.Background(), event); err != nil {
+		t.Fatal(err)
+	}
+	ledger.Relays = []string{serveCanonicalRelay(t, event)}
+
+	prepared := fixture.prepare(t, "task/update", map[string]any{
+		"repo_addr": fixture.repository, "task_id": legacy.Id, "title": "migrated",
+		"base_event_id": event.ID.Hex(),
+	})
+	result := prepared.Bundle.ResultIssue
+	if result.Title != "migrated" || result.Status != beadspb.Status_STATUS_BLOCKED {
+		t.Fatalf("migrated task = %#v", result)
+	}
+	for name, got := range map[string]struct {
+		got  *timestamppb.Timestamp
+		want time.Time
+	}{
+		"started_at": {result.StartedAt, startedAt.Truncate(time.Second)},
+		"blocked_at": {result.BlockedAt, blockedAt.Truncate(time.Second)},
+		"checkpoint": {result.Checkpoints[0].CreatedAt, checkpointAt.Truncate(time.Second)},
+	} {
+		if got.got == nil || !got.got.AsTime().Equal(got.want) {
+			t.Fatalf("%s = %v, want %s", name, got.got, got.want)
+		}
+	}
+	if got := result.Labels; len(got) != 2 || got[0] != "alpha" || got[1] != "zeta" {
+		t.Fatalf("labels = %v", got)
+	}
+	fixture.commit(t, prepared)
+	if _, err := ledger.MaterializerState.Load(context.Background(), fixture.repository, legacy.Id); err != nil {
+		t.Fatalf("exact migrated materializer state was not durable: %v", err)
+	}
+}
