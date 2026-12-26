@@ -920,6 +920,9 @@ func (j *CommandJournal) incomingEvents(event *gonostr.Event, remove bool) (map[
 		return nil, err
 	}
 	if event == nil {
+		if disk.IncomingEvents == nil {
+			return make(map[string]gonostr.Event), nil
+		}
 		return disk.IncomingEvents, nil
 	}
 	id := event.ID.Hex()

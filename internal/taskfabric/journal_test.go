@@ -454,3 +454,16 @@ func TestHistoricalBackfillCatchesUpExactlyOnce(t *testing.T) {
 		t.Fatalf("downtime catch-up did not process exactly one new command: %d", ledger.nextEvent)
 	}
 }
+
+func TestFreshJournalIncomingEventsReturnsWritableMap(t *testing.T) {
+	journal := openTestJournal(t, filepath.Join(t.TempDir(), "commands.json"), 24*time.Hour)
+	incoming, err := journal.incomingEvents(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	event := gonostr.Event{ID: testID(99)}
+	incoming[event.ID.Hex()] = event
+	if len(incoming) != 1 {
+		t.Fatalf("incoming events length = %d, want 1", len(incoming))
+	}
+}
