@@ -52,7 +52,9 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/expected"
-cp -R "$PRISTINE"/ "$work/expected"/
+# "$PRISTINE"/. copies the contents on both BSD and GNU cp. With a bare trailing
+# slash GNU cp nests the directory instead, and every patch then finds no files.
+cp -R "$PRISTINE"/. "$work/expected"/
 chmod -R u+w "$work/expected"
 for patch_file in "${PATCHES[@]}"; do
   ( cd "$work/expected" && patch -p1 --silent --no-backup-if-mismatch < "$patch_file" ) \
