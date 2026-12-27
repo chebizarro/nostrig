@@ -45,7 +45,8 @@ func TestSwarmValidateCLIStableJSONAndText(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(text, "proof\t"+cliDependencyRepository+"\tgeneration\t") || !strings.Contains(text, "node\tblocked-open\tblocked\t1\ttask") ||
-		!strings.Contains(text, "wave\t1\tblocked\tblocked") || !strings.Contains(text, "readiness\tblocked-done\texcluded\tstatus_not_ready") {
+		!strings.Contains(text, "wave\t1\tblocked\t\n") || !strings.Contains(text, "readiness\tblocked\texcluded\tstructural_container") ||
+		!strings.Contains(text, "readiness\tblocked-done\texcluded\tstatus_not_ready") {
 		t.Fatalf("text=%s", text)
 	}
 }

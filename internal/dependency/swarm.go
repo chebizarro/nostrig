@@ -195,7 +195,7 @@ func (a *SwarmAnalyzer) AnalyzeSnapshot(ctx context.Context, snapshot GraphSnaps
 		return SwarmReport{}, err
 	}
 	root := tasks[rootID]
-	if !strings.EqualFold(strings.TrimSpace(root.State.IssueType), "epic") {
+	if !protocol.IsEpicIssueType(root.State.IssueType) {
 		return SwarmReport{}, fmt.Errorf("swarm root %s is not an epic", rootID)
 	}
 	if root.State.DeletedAt != nil || root.State.ArchivedAt != nil || strings.EqualFold(strings.TrimSpace(root.State.Status), "purged") {
@@ -289,7 +289,7 @@ func (a *SwarmAnalyzer) AnalyzeSnapshot(ctx context.Context, snapshot GraphSnaps
 			switch {
 			case !ok:
 				report.Findings = append(report.Findings, SwarmFinding{Code: "missing_parent", TaskID: id, RelatedID: parent})
-			case !strings.EqualFold(strings.TrimSpace(parentTask.State.IssueType), "epic"):
+			case !protocol.IsEpicIssueType(parentTask.State.IssueType):
 				report.Findings = append(report.Findings, SwarmFinding{Code: "parent_not_epic", TaskID: id, RelatedID: parent})
 			case parentTask.State.DeletedAt != nil || strings.EqualFold(strings.TrimSpace(parentTask.State.Status), "purged"):
 				report.Findings = append(report.Findings, SwarmFinding{Code: "parent_deleted", TaskID: id, RelatedID: parent})

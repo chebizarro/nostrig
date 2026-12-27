@@ -224,6 +224,11 @@ mode. To run the disposable relay integration test, set
 
 ### Claim a task
 
+Use `manifest task create --type epic` to create a container. Ready lists
+(`manifest task ready` and `bd ready`) omit epics and parents with non-terminal
+children in the loaded snapshot. Claim step tasks, not epics; new epic claims
+are rejected without changing existing claims or assignments.
+
 `claim` publishes a ContextVM intent event (`kind 25910`, method `task/claim`) to dispatch a claim request to a worker or fleet agent:
 
 ```bash

@@ -237,6 +237,12 @@ Agents may use `formula validate|publish|list` and `molecule cook|pour|show|prog
 
 ## Proven readiness
 
+Create containers with `manifest task create --type epic`; `manifest task update
+--type` changes an existing task's type. V2 and indexed ready lists omit epics
+and parents with a non-terminal child in the loaded snapshot. Relay-only
+queries can only see children they returned. Indexed `manifest task ready`
+and `bd ready` explain this exclusion as `structural_container`.
+
 `manifest task ready` retains its relay-backed behavior and four-column text output when no index is configured. That compatibility path emits the existing `nostrig.task-ready.v1` JSON and does not claim to evaluate V3-only relations or gates.
 
 Configure `--index-db`/`MANIFEST_INDEX_DB` and `--dependency-policy`/`MANIFEST_DEPENDENCY_POLICY` to evaluate the active, generation-consistent index snapshot with the strict repository dependency policy. `--at RFC3339` supplies the sole evaluation time; otherwise command start time is captured once. Invalid database, policy, or coverage evidence fails closed and never falls back to relays.
@@ -248,6 +254,10 @@ Index-backed display records are produced with `ProjectV3ToV2`. Their `revision`
 See the frozen [V3 dependency engine contract](./designs/v3-dependency-engine-contract.md).
 
 ## Coordinated claims
+
+Claim step tasks, not epics. A new epic claim is rejected with exit 6
+(`epic tasks are structural containers and cannot be claimed`); existing
+claims and assignments are unchanged.
 
 `manifest task claim` and `manifest queue claim-next` use the same coordinated
 claim transaction. `queue/dequeue` remains an RPC compatibility alias, but new

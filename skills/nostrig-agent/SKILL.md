@@ -62,6 +62,10 @@ Treat formulas as bounded declarative data, never commands or expressions. Use `
 
 ### 1. Load assigned and ready work at session start
 
+Epics are containers: create them with `manifest task create --type epic`.
+Ready lists omit epics and parents with non-terminal children in the loaded
+snapshot. Claim individual steps, never the epic.
+
 Run both commands before selecting work. Resolve the agent identity once so the legacy name remains a warned compatibility fallback rather than expanding to an empty assignee:
 
 ```bash

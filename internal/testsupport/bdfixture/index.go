@@ -61,6 +61,8 @@ type TaskSeed struct {
 	Status string
 	// Category is the lifecycle category the status belongs to.
 	Category protocol.StatusCategory
+	// IssueType and ParentID set the existing scalar hierarchy fields.
+	IssueType, ParentID string
 	// Priority, when non-nil, is written as the task's priority field.
 	Priority *int32
 	// Labels are added as set members in the order given.
@@ -546,6 +548,18 @@ func (b *builder) buildTask(task TaskSeed) error {
 			Op: protocol.OpSetAdd, Field: "labels", ElementID: label, Value: mustEncode(label),
 		}); err != nil {
 			return err
+		}
+	}
+
+	for i, field := range []struct{ name, value string }{
+		{"issue_type", task.IssueType}, {"parent_id", task.ParentID},
+	} {
+		if field.value != "" {
+			if err := b.appendTaskOperation(task.ID, task.Base+22+int64(len(task.Labels)+i), protocol.Operation{
+				Op: protocol.OpFieldSet, Field: field.name, Value: mustEncode(field.value),
+			}); err != nil {
+				return err
+			}
 		}
 	}
 

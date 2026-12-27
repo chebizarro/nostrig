@@ -234,7 +234,7 @@ func TestTaskRichUpdateDryRunUsesTypedParamsAndExplicitClears(t *testing.T) {
 	cmd := newRootCmd()
 	cmd.SetArgs([]string{
 		"task", "update", "--json", "--task-id", "task-1", "--base-event-id", fmt.Sprintf("%064x", 1),
-		"--estimate-points", "8", "--due-at", "2026-09-01T12:00:00Z", "--design", "proposal",
+		"--type", "custom-type", "--estimate-points", "8", "--due-at", "2026-09-01T12:00:00Z", "--design", "proposal",
 		"--set-skill", "go", "--set-skill", "nostr", "--add-spec-id", "spec-1", "--clear-expires-at",
 		"--recipient", fmt.Sprintf("%064x", 2), "--dry-run",
 	})
@@ -254,7 +254,7 @@ func TestTaskRichUpdateDryRunUsesTypedParamsAndExplicitClears(t *testing.T) {
 	if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
 		t.Fatal(err)
 	}
-	if request.Method != "task/update" || request.Params["estimate_points"] != float64(8) || request.Params["due_at"] != "2026-09-01T12:00:00Z" || request.Params["design"] != "proposal" {
+	if request.Method != "task/update" || request.Params["issue_type"] != "custom-type" || request.Params["estimate_points"] != float64(8) || request.Params["due_at"] != "2026-09-01T12:00:00Z" || request.Params["design"] != "proposal" {
 		t.Fatalf("rich params=%#v", request.Params)
 	}
 	if got, ok := request.Params["set_skills"].([]any); !ok || !reflect.DeepEqual(got, []any{"go", "nostr"}) {
@@ -269,7 +269,7 @@ func TestTaskRichCreateDryRunUsesTypedParams(t *testing.T) {
 	cmd := newRootCmd()
 	cmd.SetArgs([]string{
 		"task", "create", "--json", "--task-id", "task-1", "--title", "Rich task", "--repo-addr", "30617:owner:repo",
-		"--estimate-points", "5", "--expires-at", "2026-09-01T12:00:00Z", "--design", "proposal",
+		"--type", "epic", "--estimate-points", "5", "--expires-at", "2026-09-01T12:00:00Z", "--design", "proposal",
 		"--skill", "go", "--spec-id", "spec-1", "--recipient", fmt.Sprintf("%064x", 2), "--dry-run",
 	})
 	var out bytes.Buffer
@@ -288,7 +288,7 @@ func TestTaskRichCreateDryRunUsesTypedParams(t *testing.T) {
 	if err := json.Unmarshal([]byte(envelope.Event.Content), &request); err != nil {
 		t.Fatal(err)
 	}
-	if request.Method != "task/create" || request.Params["estimate_points"] != float64(5) || request.Params["expires_at"] != "2026-09-01T12:00:00Z" {
+	if request.Method != "task/create" || request.Params["issue_type"] != "epic" || request.Params["estimate_points"] != float64(5) || request.Params["expires_at"] != "2026-09-01T12:00:00Z" {
 		t.Fatalf("rich create request=%#v", request)
 	}
 	if got, ok := request.Params["set_skills"].([]any); !ok || !reflect.DeepEqual(got, []any{"go"}) {
@@ -523,6 +523,27 @@ func TestReadyIssuesRequiresClosedDependenciesAndNoAssignee(t *testing.T) {
 	got := readyIssues(issues)
 	if len(got) != 2 || got[0].Id != "ready" || got[1].Id != "nonblocking-relation" {
 		t.Fatalf("ready=%#v", got)
+	}
+}
+
+func TestReadyIssuesExcludesStructuralContainers(t *testing.T) {
+	open := beadspb.Status_STATUS_OPEN
+	issues := []*beadspb.Issue{
+		{Id: "epic", Status: open, IssueType: "epic"},
+		{Id: "empty-epic", Status: open, IssueType: "epic"},
+		{Id: "legacy-parent", Status: open},
+		{Id: "closed-parent", Status: open},
+		{Id: "child", Status: open, Epic: "epic"},
+		{Id: "legacy-child", Status: open, Epic: "legacy-parent"},
+		{Id: "closed-child", Status: beadspb.Status_STATUS_CLOSED, Epic: "closed-parent"},
+		{Id: "standalone", Status: open},
+	}
+	var ids []string
+	for _, issue := range readyIssues(issues) {
+		ids = append(ids, issue.Id)
+	}
+	if want := []string{"closed-parent", "child", "legacy-child", "standalone"}; !reflect.DeepEqual(ids, want) {
+		t.Fatalf("ready = %v, want %v", ids, want)
 	}
 }
 
@@ -839,23 +860,23 @@ func lookupFlag(cmd *cobra.Command, name string) *pflag.Flag {
 // between the overlapping entries would make a coordinator refusal mean one
 // thing to one and another to the other.
 func TestNativeAndBdcompatExitCodesAgree(t *testing.T) {
-    pairs := []struct {
-        native int
-        compat int
-        name   string
-    }{
-        {exitGeneral, bdcompat.ExitInternal, "internal/general"},
-        {exitUsage, bdcompat.ExitUsage, "usage"},
-        {exitConflict, bdcompat.ExitConflict, "conflict"},
-        {exitNotFound, bdcompat.ExitNotFound, "not_found"},
-        {exitTimeout, bdcompat.ExitTimeout, "timeout"},
-        {exitRejected, bdcompat.ExitRejected, "rejected"},
-        {exitIncomplete, bdcompat.ExitIncomplete, "incomplete"},
-        {exitHygiene, bdcompat.ExitHygiene, "hygiene"},
-    }
-    for _, p := range pairs {
-        if p.native != p.compat {
-            t.Errorf("exit code %s: native=%d compat=%d — tables have drifted", p.name, p.native, p.compat)
-        }
-    }
+	pairs := []struct {
+		native int
+		compat int
+		name   string
+	}{
+		{exitGeneral, bdcompat.ExitInternal, "internal/general"},
+		{exitUsage, bdcompat.ExitUsage, "usage"},
+		{exitConflict, bdcompat.ExitConflict, "conflict"},
+		{exitNotFound, bdcompat.ExitNotFound, "not_found"},
+		{exitTimeout, bdcompat.ExitTimeout, "timeout"},
+		{exitRejected, bdcompat.ExitRejected, "rejected"},
+		{exitIncomplete, bdcompat.ExitIncomplete, "incomplete"},
+		{exitHygiene, bdcompat.ExitHygiene, "hygiene"},
+	}
+	for _, p := range pairs {
+		if p.native != p.compat {
+			t.Errorf("exit code %s: native=%d compat=%d — tables have drifted", p.name, p.native, p.compat)
+		}
+	}
 }

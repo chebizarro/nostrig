@@ -19,6 +19,7 @@ type ExclusionCode string
 const (
 	ReasonRepositoryIncomplete      ExclusionCode = "repository_incomplete"
 	ReasonTaskIncomplete            ExclusionCode = "task_incomplete"
+	ReasonStructuralContainer       ExclusionCode = "structural_container"
 	ReasonStatusNotReady            ExclusionCode = "status_not_ready"
 	ReasonArchived                  ExclusionCode = "archived"
 	ReasonDeleted                   ExclusionCode = "deleted"
@@ -217,6 +218,22 @@ func (e *Engine) evaluateSnapshot(ctx context.Context, snapshot GraphSnapshot, r
 		}
 		if task.Completeness != indexstore.CompletenessComplete || task.MissingSeedProvenance || task.ProjectionRevision == "" || task.FrontierDigest == "" || task.State.ID != task.TaskID {
 			addBlocking(evaluations, taskID, ExclusionReason{Code: ReasonTaskIncomplete, State: string(task.Completeness), Detail: "task materialization evidence is incomplete or inconsistent", Retryable: true})
+		}
+	}
+
+	// Use the same scalar parent relationship as swarm dispatch, but only
+	// non-terminal children make an untyped parent a readiness container.
+	openParents := make(map[string]bool)
+	for _, task := range tasks {
+		state := task.State
+		if state.ParentID != "" && state.DeletedAt == nil &&
+			state.StatusCategory != protocol.StatusCompleted && state.StatusCategory != protocol.StatusCanceled {
+			openParents[state.ParentID] = true
+		}
+	}
+	for _, taskID := range selected {
+		if protocol.IsEpicIssueType(tasks[taskID].State.IssueType) || openParents[taskID] {
+			addBlocking(evaluations, taskID, ExclusionReason{Code: ReasonStructuralContainer, Detail: "an epic or a task with non-terminal children is a container, not a unit of work"})
 		}
 	}
 

@@ -20,6 +20,7 @@ import (
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+	"github.com/chebizarro/nostrig/internal/protocol"
 	"github.com/chebizarro/nostrig/internal/taskfabric"
 	"github.com/chebizarro/nostrig/internal/taskmodel"
 	"github.com/spf13/cobra"
@@ -449,7 +450,7 @@ func newTaskWatchCmd() *cobra.Command {
 }
 
 func newTaskCreateCmd() *cobra.Command {
-	var taskID, title, description, status, priority, parent, epic, assignee, repoAddr string
+	var taskID, title, description, status, priority, issueType, parent, epic, assignee, repoAddr string
 	var dueAt, expiresAt, design, displayAlias, provisionalAlias, displayPrefix, allocationID string
 	var templateRef, templateEventID, workflowStateID string
 	var labelIDs []string
@@ -493,7 +494,7 @@ func newTaskCreateCmd() *cobra.Command {
 			}
 			params["set_label_ids"] = canonical
 		}
-		for key, value := range map[string]string{"description": description, "priority": priority, "parent": parent, "epic": epic, "assignee": assignee, "repo_addr": repoAddr, "alias": displayAlias, "provisional_alias": provisionalAlias, "display_prefix": displayPrefix, "allocation_id": allocationID} {
+		for key, value := range map[string]string{"description": description, "priority": priority, "issue_type": issueType, "parent": parent, "epic": epic, "assignee": assignee, "repo_addr": repoAddr, "alias": displayAlias, "provisional_alias": provisionalAlias, "display_prefix": displayPrefix, "allocation_id": allocationID} {
 			if strings.TrimSpace(value) != "" {
 				params[key] = strings.TrimSpace(value)
 			}
@@ -565,6 +566,7 @@ func newTaskCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "Task description")
 	cmd.Flags().StringVar(&status, "status", "open", "Initial status")
 	cmd.Flags().StringVar(&priority, "priority", "", "Priority P0-P4 or P9")
+	cmd.Flags().StringVar(&issueType, "type", "", "Issue type (use epic for a container)")
 	cmd.Flags().StringVar(&parent, "parent", "", "Authoritative parent epic task ID or display alias")
 	cmd.Flags().StringVar(&epic, "epic", "", "Deprecated alias of --parent")
 	cmd.Flags().StringVar(&displayAlias, "alias", "", "Preferred permanent root display alias")
@@ -664,6 +666,7 @@ func newTaskClaimCmd() *cobra.Command {
 
 type taskUpdateFlags struct {
 	taskID, baseEventID, status, assignee, title, description, priority, parent, epic string
+	issueType                                                                         string
 	displayAlias, provisionalAlias, displayPrefix, allocationID                       string
 	statusReason, notes, checkpoint, checkpointID, checkpointStatus, reviewer         string
 	executionAttemptID, attemptStatus, attemptStatusReason, attemptBranch             string
@@ -1374,14 +1377,19 @@ func filterIssues(issues []*beadspb.Issue, filters taskFilterOptions) []*beadspb
 
 func readyIssues(issues []*beadspb.Issue) []*beadspb.Issue {
 	byID := make(map[string]*beadspb.Issue, len(issues))
+	openParents := make(map[string]bool)
 	for _, issue := range issues {
 		if issue != nil {
 			byID[issue.Id] = issue
+			if issue.Epic != "" && issue.Status != beadspb.Status_STATUS_CLOSED {
+				openParents[issue.Epic] = true
+			}
 		}
 	}
 	out := make([]*beadspb.Issue, 0, len(issues))
 	for _, issue := range issues {
-		if issue == nil || issue.Status != beadspb.Status_STATUS_OPEN || strings.TrimSpace(issue.Assignee) != "" {
+		if issue == nil || issue.Status != beadspb.Status_STATUS_OPEN || strings.TrimSpace(issue.Assignee) != "" ||
+			protocol.IsEpicIssueType(issue.IssueType) || openParents[issue.Id] {
 			continue
 		}
 		ready := true
@@ -1462,6 +1470,7 @@ func addTaskUpdateFlags(cmd *cobra.Command, f *taskUpdateFlags) {
 	cmd.Flags().StringVar(&f.title, "title", "", "New title")
 	cmd.Flags().StringVar(&f.description, "description", "", "New description")
 	cmd.Flags().StringVar(&f.priority, "priority", "", "New priority")
+	cmd.Flags().StringVar(&f.issueType, "type", "", "New issue type; empty clears it")
 	cmd.Flags().StringVar(&f.parent, "parent", "", "Authoritative parent epic task ID or display alias; empty clears it")
 	cmd.Flags().StringVar(&f.epic, "epic", "", "Deprecated alias of --parent; empty clears it")
 	cmd.Flags().StringVar(&f.displayAlias, "alias", "", "Preferred permanent root display alias")
@@ -1523,7 +1532,7 @@ func updateParams(cmd *cobra.Command, f taskUpdateFlags) (map[string]any, []stri
 	}
 	params := map[string]any{}
 	for flag, key := range map[string]string{
-		"status": "status", "assignee": "assignee", "title": "title", "description": "description", "priority": "priority", "parent": "parent", "epic": "epic",
+		"status": "status", "assignee": "assignee", "title": "title", "description": "description", "priority": "priority", "type": "issue_type", "parent": "parent", "epic": "epic",
 		"alias": "alias", "provisional-alias": "provisional_alias", "display-prefix": "display_prefix", "allocation-id": "allocation_id",
 		"status-reason": "status_reason", "notes": "notes", "execution-attempt-id": "execution_attempt_id", "attempt-status": "attempt_status",
 		"attempt-status-reason": "attempt_status_reason", "attempt-branch": "attempt_branch", "agent-session-status": "agent_session_status",

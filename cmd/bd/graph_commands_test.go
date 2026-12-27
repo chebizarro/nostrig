@@ -18,13 +18,13 @@ import (
 // writeDependencyPolicy writes the strict policy the graph commands require.
 // blocks is the only acyclic readiness relation, so cycle and readiness results
 // are decided by exactly one rule.
-func writeDependencyPolicy(t testing.TB) string {
+func writeDependencyPolicy(t testing.TB, extraRules ...string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "dependency-policy.json")
 	body := `{
 	"schema":"manifest.dependency-policy.v1",
 	"repository":"` + bdTestRepository + `",
-	"relations":[{"relation":"blocks","acyclic":true,"affects_readiness":true,"missing_target_behavior":"blocking","allowed_gate_modes":["none"]}],
+	"relations":[{"relation":"blocks","acyclic":true,"affects_readiness":true,"missing_target_behavior":"blocking","allowed_gate_modes":["none"]}` + strings.Join(extraRules, "") + `],
 	"ready_status_categories":["backlog","started","triage","unstarted"],
 	"canceled_target_satisfies":false,
 	"require_review_gate":false,
@@ -258,4 +258,40 @@ func TestFindDuplicatesRejectsOutOfRangeThresholdAsUsage(t *testing.T) {
 			t.Errorf("threshold %s stderr = %q, want the invalid_threshold code", threshold, result.stderr)
 		}
 	}
+}
+
+func TestReadyExcludesEpicWithOpenChild(t *testing.T) {
+	spec := bdfixture.SharedSeedSpec(true)
+	spec.Tasks[0].IssueType = "epic"
+	spec.Tasks[2].ParentID = spec.Tasks[0].ID
+	fixture, err := bdfixture.Seed(context.Background(), filepath.Join(t.TempDir(), "index.db"), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := seededIndex{path: fixture.IndexPath, env: fixture.Env}
+	result := index.run(t, "--json", "--dependency-policy", writeDependencyPolicy(t,
+		`,{"relation":"parent-child","acyclic":true,"affects_readiness":false,"missing_target_behavior":"advisory","allowed_gate_modes":["none"]}`),
+		"ready", "--explain", "--at", "2026-01-01T00:00:00Z")
+	if result.exit != bdcompat.ExitSuccess {
+		t.Fatalf("exit = %d (stderr %q)", result.exit, result.stderr)
+	}
+	data := decodeResult(t, result.stdout)
+	ready := map[string]bool{}
+	for _, raw := range data["ready"].([]any) {
+		ready[raw.(map[string]any)["canonical_id"].(string)] = true
+	}
+	if ready["task-alpha"] || !ready["task-gamma"] || !ready["task-delta"] {
+		t.Fatalf("unexpected ready IDs: %v", ready)
+	}
+	for _, raw := range data["excluded"].([]any) {
+		entry := raw.(map[string]any)
+		if entry["task_id"] == "task-alpha" {
+			for _, rawReason := range entry["reasons"].([]any) {
+				if rawReason.(map[string]any)["code"] == string(dependency.ReasonStructuralContainer) {
+					return
+				}
+			}
+		}
+	}
+	t.Fatal("epic excluded without a structural container reason")
 }

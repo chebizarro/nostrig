@@ -76,11 +76,11 @@ const (
 	// quality gates, and not-in-an-actionable-status are all already covered
 	// there, so dispatch does not re-derive any of them.
 	DispatchNotReady DispatchExclusionCode = "not_ready"
-	// DispatchStructuralContainer excludes a node that has a child in the same
+	// DispatchStructuralContainer excludes an epic or a node that has a child in the same
 	// report. The subgraph root is an epic and an epic is a container, not a
 	// unit of work; generalising root-exclusion to container-exclusion costs
 	// nothing and removes the "is this parent claimable?" question entirely.
-	DispatchStructuralContainer DispatchExclusionCode = "structural_container"
+	DispatchStructuralContainer DispatchExclusionCode = DispatchExclusionCode(ReasonStructuralContainer)
 	// DispatchBoundExhausted excludes an otherwise dispatchable candidate that
 	// fell beyond --max. It is reported rather than dropped.
 	DispatchBoundExhausted DispatchExclusionCode = "bound_exhausted"
@@ -222,10 +222,10 @@ func PlanDispatch(report SwarmReport, request DispatchRequest) (DispatchPlan, er
 			accounted[taskID] = true
 			node := nodes[taskID]
 			switch {
-			case container[taskID]:
+			case protocol.IsEpicIssueType(node.IssueType) || container[taskID]:
 				plan.Excluded = append(plan.Excluded, DispatchExclusion{
 					TaskID: taskID, WaveIndex: wave.Index, Code: DispatchStructuralContainer,
-					Detail: "a node with children in this subgraph is a container, not a unit of work",
+					Detail: "an epic or a node with children in this subgraph is a container, not a unit of work",
 				})
 			case !ready[taskID]:
 				plan.Excluded = append(plan.Excluded, DispatchExclusion{

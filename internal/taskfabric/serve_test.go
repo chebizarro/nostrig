@@ -464,7 +464,7 @@ func TestTaskCreateUpdateDeleteIntentRoundTrip(t *testing.T) {
 
 	create, _ := nip34.BuildContextVMCommand("task/create", "server", map[string]any{
 		"task_id": "task-1", "title": "created", "description": "body", "priority": "1", "repo_addr": "30617:owner:repo",
-		"epic": "epic-1", "labels": []string{"bug", "backend"}, "depends_on": []string{"task-0"},
+		"epic": "epic-1", "issue_type": "epic", "labels": []string{"bug", "backend"}, "depends_on": []string{"task-0"},
 	}, time.Unix(1, 0))
 	create.ID, create.PubKey = testID(1), testPubKey(1)
 	if _, err := h.HandleIntent(context.Background(), create, now); err != nil {
@@ -478,12 +478,12 @@ func TestTaskCreateUpdateDeleteIntentRoundTrip(t *testing.T) {
 		t.Fatalf("create intent did not materialize canonical 30900 state: %#v", ledger.lastTaskEvent)
 	}
 	roundTrip, err := nip34.ParseTaskStateEvent(ledger.lastTaskEvent)
-	if err != nil || roundTrip.GetId() != "task-1" || roundTrip.GetPriority() != beadspb.Priority_PRIORITY_P1 || roundTrip.GetMetadata().GetCustom()["nip34.repo_addr"] != "30617:owner:repo" {
+	if err != nil || roundTrip.GetId() != "task-1" || roundTrip.GetIssueType() != "epic" || roundTrip.GetPriority() != beadspb.Priority_PRIORITY_P1 || roundTrip.GetMetadata().GetCustom()["nip34.repo_addr"] != "30617:owner:repo" {
 		t.Fatalf("canonical state round trip failed: issue=%#v err=%v", roundTrip, err)
 	}
 
 	update, _ := nip34.BuildContextVMCommand("task/update", "server", map[string]any{
-		"task_id": "task-1", "base_event_id": ledger.taskRevision("task-1"), "priority": "P0", "set_labels": []string{"urgent"},
+		"task_id": "task-1", "base_event_id": ledger.taskRevision("task-1"), "priority": "P0", "issue_type": "custom-type", "set_labels": []string{"urgent"},
 		"add_dependencies": []string{"task-2"}, "remove_dependencies": []string{"task-0"}, "epic": "",
 	}, time.Unix(3, 0))
 	update.ID, update.PubKey = testID(2), testPubKey(1)
@@ -491,7 +491,7 @@ func TestTaskCreateUpdateDeleteIntentRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = ledger.tasks["task-1"]
-	if got.Priority != beadspb.Priority_PRIORITY_P0 || got.Epic != "" || len(got.Labels) != 1 || got.Labels[0] != "urgent" || len(got.DependsOn) != 1 || got.DependsOn[0] != "task-2" {
+	if got.Priority != beadspb.Priority_PRIORITY_P0 || got.IssueType != "custom-type" || got.Epic != "" || len(got.Labels) != 1 || got.Labels[0] != "urgent" || len(got.DependsOn) != 1 || got.DependsOn[0] != "task-2" {
 		t.Fatalf("task not fully updated: %#v", got)
 	}
 

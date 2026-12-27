@@ -415,3 +415,21 @@ func TestSoftGrantReadinessIsViewerRelative(t *testing.T) {
 		t.Fatalf("hard grant holder did not remain excluded: %#v", result)
 	}
 }
+
+func TestReadinessUsesNonTerminalChildrenOutsideRequestedIDs(t *testing.T) {
+	policy := mustPolicy(t)
+	parent := readinessTask("parent", protocol.StatusUnstarted)
+	child := readinessTask("child", protocol.StatusUnstarted)
+	child.State.ParentID = parent.TaskID
+	request := ReadinessRequest{Repository: policy.Repository, At: time.Unix(100, 0), TaskIDs: []string{parent.TaskID}}
+	for _, category := range []protocol.StatusCategory{protocol.StatusUnstarted, protocol.StatusCompleted, protocol.StatusCanceled} {
+		child.State.StatusCategory = category
+		result, err := readinessEngine(readinessSnapshot(policy, parent, child), policy).Evaluate(context.Background(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := category == protocol.StatusUnstarted; hasReason(result, parent.TaskID, ReasonStructuralContainer) != want || isReady(result, parent.TaskID) == want {
+			t.Fatalf("child category %q: ready = %v, exclusions = %v", category, result.Ready, result.Excluded)
+		}
+	}
+}
