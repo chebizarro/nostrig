@@ -202,8 +202,12 @@ manifest task get --task-id "$coord" --json
 manifest task claim --task-id "$coord" --json
 manifest task comment add "$coord" --body "Build now passes" --json
 manifest task escalate "$coord" --reason "Needs triage" --json
+manifest task escalations --json
 manifest task close --task-id "$coord" --reason merged --acceptance-evidence-id "commit:$merge_sha" --json
 ```
+
+`task escalations` lists open triage requests (exit 7 on incomplete reads).
+A foreman answers with `task comment add`, without claiming the task.
 
 Use the task `coordinate` from create/get/ready as `$coord` (short IDs must be
 unambiguous). IDs are limited to 30 bytes; `--depends-on` takes full coordinates.

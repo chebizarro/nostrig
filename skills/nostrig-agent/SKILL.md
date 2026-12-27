@@ -29,6 +29,8 @@ this lifecycle instead of the ContextVM workflow below:
    exit 7 is incomplete evidence, not an empty board.
 3. Report via `manifest task comment add "$coord" --body "$note" --json`, or
    escalate for triage with `manifest task escalate "$coord" --reason "$reason" --json`.
+   As foreman, read `manifest task escalations --json` (exit 7 means incomplete),
+   then answer with `manifest task comment add` without claiming the task.
 4. After merge, run `manifest task close --task-id "$coord" --reason merged
    --acceptance-evidence-id "commit:$merge_sha" --json`. Respect rejection
    reasons (including protected-class review requirements).

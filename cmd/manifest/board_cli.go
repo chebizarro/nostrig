@@ -77,7 +77,12 @@ func configureBoardCommands(task *cobra.Command) {
 	escalate.Flags().String("task-id", "", "Task ID or coordinate")
 	escalate.Flags().String("reason", "", "Reason for escalating")
 	escalate.Flags().Duration("response-timeout", 30*time.Second, "Bound for relay acceptance")
-	task.AddCommand(escalate)
+	escalations := &cobra.Command{Use: "escalations", Args: cobra.NoArgs, Short: "List open board escalations",
+		RunE: func(*cobra.Command, []string) error {
+			return exitError(exitUsage, fmt.Errorf("escalations requires board mode"))
+		}}
+	escalations.Flags().Duration("timeout", 30*time.Second, "Bound for relay EOSE")
+	task.AddCommand(escalate, escalations)
 
 	var wrap func(*cobra.Command, string)
 	wrap = func(cmd *cobra.Command, op string) {
@@ -106,8 +111,9 @@ func configureBoardCommands(task *cobra.Command) {
 }
 
 var boardFlags = map[string][]string{
-	"create": {"task-id", "title", "description", "label", "depends-on", "response-timeout"},
-	"get":    {"task-id", "timeout"}, "ready": {"role", "label", "timeout"},
+	"escalations": {"timeout"},
+	"create":      {"task-id", "title", "description", "label", "depends-on", "response-timeout"},
+	"get":         {"task-id", "timeout"}, "ready": {"role", "label", "timeout"},
 	"claim":       {"task-id", "response-timeout"},
 	"close":       {"task-id", "reason", "acceptance-evidence-id", "response-timeout"},
 	"comment add": {"task-id", "body", "response-timeout"},
@@ -137,14 +143,14 @@ func runBoardTask(cmd *cobra.Command, args []string, op string, cfg boardConfig)
 	if len(args) == 1 {
 		id = strings.TrimSpace(args[0])
 	}
-	if op != "ready" && id == "" {
+	if op != "ready" && op != "escalations" && id == "" {
 		return exitError(exitUsage, fmt.Errorf("task ID or coordinate is required"))
 	}
 	role := str("role")
 	if role != "" && !slices.Contains(board.Roles(), role) {
 		return exitError(exitUsage, fmt.Errorf("unknown board role %q", role))
 	}
-	query := op == "get" || op == "ready"
+	query := op == "get" || op == "ready" || op == "escalations"
 	timeoutFlag := "response-timeout"
 	if query {
 		timeoutFlag = "timeout"
@@ -212,6 +218,20 @@ func runBoardTask(cmd *cobra.Command, args []string, op string, cfg boardConfig)
 		if op == "ready" {
 			return boardReady(cmd, state, events, cfg.owner, caller, role, list("label"))
 		}
+		if op == "escalations" {
+			refs := make([]string, 0, len(state.Tasks))
+			for ref := range state.Tasks {
+				refs = append(refs, ref)
+			}
+			if len(refs) > 0 {
+				comments, err := client.Query(ctx, []nostr.Filter{{Kinds: []nostr.Kind{nostr.KindComment}, Tags: nostr.TagMap{"A": refs}}})
+				if err != nil {
+					return exitError(exitIncomplete, fmt.Errorf("board comment query did not reach EOSE: %w", err))
+				}
+				state = board.Project(append(events, comments...), cfg.owner, cfg.grant, nostr.Now())
+			}
+			return boardEscalations(cmd, state)
+		}
 		ref, err = resolveBoardTask(state, id, coordinate)
 		if err != nil {
 			return err
@@ -246,11 +266,10 @@ func runBoardTask(cmd *cobra.Command, args []string, op string, cfg boardConfig)
 			tags = append(tags, nostr.Tag{"t", evidence})
 		}
 		event, err = board.NewStatus(nostr.Now(), nostr.KindStatusClosed, ref, str("reason"), tags...)
-	case "comment add", "escalate":
+	case "comment add":
 		event, err = board.NewComment(nostr.Now(), ref, note)
-		if op == "escalate" {
-			event.Tags = append(event.Tags, nostr.Tag{"t", "role:foreman"}, nostr.Tag{"role", "foreman"}, nostr.Tag{"outcome", "escalated"})
-		}
+	case "escalate":
+		event, err = board.NewEscalation(nostr.Now(), ref, note)
 	}
 	if op != "claim" {
 		if err != nil {
@@ -278,7 +297,7 @@ func boardFilters(cfg boardConfig, id string, coordinate bool, op string) []nost
 		{Kinds: []nostr.Kind{board.StateKind}, Authors: []nostr.PubKey{cfg.grant}, Tags: nostr.TagMap{}},
 		{Kinds: board.StatusKinds},
 	}
-	if !coordinate && op != "ready" {
+	if !coordinate && op != "ready" && op != "escalations" {
 		filters[1].Tags["d"] = []string{id}
 		return filters[:2] // Resolve only the definition; scope related events by coordinate.
 	}
@@ -412,4 +431,28 @@ func emitBoardWrite(cmd *cobra.Command, op, ref string, event, grant nostr.Event
 		}
 	}
 	return err
+}
+
+func boardEscalations(cmd *cobra.Command, state board.State) error {
+	type entry struct {
+		Coordinate           string          `json:"coordinate"`
+		OldestOpenEscalation nostr.Timestamp `json:"oldest_open_escalation"`
+	}
+	entries := make([]entry, 0, len(state.Escalations))
+	for _, ref := range state.Escalations {
+		entries = append(entries, entry{ref, *state.Tasks[ref].OldestOpenEscalation})
+	}
+	if agentJSON(cmd) {
+		return writeJSON(cmd.OutOrStdout(), struct {
+			Schema      string  `json:"schema"`
+			Count       int     `json:"count"`
+			Escalations []entry `json:"escalations"`
+		}{"nostrig.task-escalations.v1", len(entries), entries})
+	}
+	for _, item := range entries {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "%s\t%d\n", item.Coordinate, item.OldestOpenEscalation); err != nil {
+			return err
+		}
+	}
+	return nil
 }
