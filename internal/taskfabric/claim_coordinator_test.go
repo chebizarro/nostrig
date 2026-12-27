@@ -57,6 +57,10 @@ type claimFixture struct {
 }
 
 func newClaimFixture(t *testing.T, mode protocol.CoordinationMode, secret gonostr.SecretKey) *claimFixture {
+	return newTypedClaimFixture(t, mode, secret, "")
+}
+
+func newTypedClaimFixture(t *testing.T, mode protocol.CoordinationMode, secret gonostr.SecretKey, issueType string) *claimFixture {
 	t.Helper()
 	if secret == (gonostr.SecretKey{}) {
 		secret = gonostr.Generate()
@@ -88,7 +92,7 @@ func newClaimFixture(t *testing.T, mode protocol.CoordinationMode, secret gonost
 		EventID:          policyEventID,
 	}
 	config := materializer.Config{ProtocolVersion: "3", MaterializerVersion: "b2-test"}
-	issue := &beadspb.Issue{Id: "task-1", Title: "Claim task", Status: beadspb.Status_STATUS_OPEN, Repository: repository}
+	issue := &beadspb.Issue{Id: "task-1", Title: "Claim task", IssueType: issueType, Status: beadspb.Status_STATUS_OPEN, Repository: repository}
 	baseAt := time.Unix(1_700_000_000, 0).UTC()
 	baseBundle, err := PlanTaskMutation(context.Background(), TaskMutationPlanRequest{
 		Intent: TaskMutationIntent{
@@ -136,6 +140,23 @@ func newClaimFixture(t *testing.T, mode protocol.CoordinationMode, secret gonost
 		},
 	})
 	return fixture
+}
+
+func TestClaimCoordinatorRefusesNewEpicClaim(t *testing.T) {
+	fixture := newTypedClaimFixture(t, protocol.CoordinationCoordinated, gonostr.Generate(), "epic")
+	for _, queue := range []string{"", "backlog"} {
+		command := ClaimCommand{
+			Repository: fixture.resolver.resolved.Repository, TaskID: fixture.task.Issue.Id,
+			CommandEventID: strings.Repeat("1", 64), CallerPubKey: fixture.resolver.resolved.RepositoryOwner,
+		}
+		if queue != "" {
+			command.TaskID, command.Queue = "", queue
+		}
+		plan, err := fixture.coordinator.PrepareClaim(context.Background(), command)
+		if plan != nil || err != errEpicClaim || err.Error() != "epic tasks are structural containers and cannot be claimed" {
+			t.Fatalf("queue %q: plan present = %t, error = %v", queue, plan != nil, err)
+		}
+	}
 }
 
 func TestClaimCoordinatorDirectAndClaimNextShareCanonicalGrant(t *testing.T) {

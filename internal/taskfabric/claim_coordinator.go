@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -425,6 +426,8 @@ type claimMode struct {
 	dispatch *AssignDispatch
 }
 
+var errEpicClaim = errors.New("epic tasks are structural containers and cannot be claimed")
+
 func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources ClaimResources, resolved coordination.ResolvedPolicy, worker string, duration time.Duration, now time.Time, projectV2Lifecycle bool, mode claimMode) (*MutationBundle, *ClaimPlan, error) {
 	stored := resources.StoredState
 	fold, err := stored.Restore()
@@ -433,6 +436,17 @@ func (c *ClaimCoordinator) planClaimOperations(ctx context.Context, resources Cl
 	}
 	if !slices.Equal(fold.Frontier(), resources.Frontier) {
 		return nil, nil, fmt.Errorf("claim frontier changed during planning")
+	}
+	// Only new hard claims are refused. Releases, soft assignments, and
+	// replay of historical operations retain their existing semantics.
+	if !mode.soft && !mode.releaseOnly {
+		state, err := fold.State()
+		if err != nil {
+			return nil, nil, err
+		}
+		if protocol.IsEpicIssueType(state.IssueType) || protocol.IsEpicIssueType(resources.Task.Issue.IssueType) {
+			return nil, nil, errEpicClaim
+		}
 	}
 	at := time.Unix(now.Unix(), 0).UTC()
 	checkpointTime := time.Unix(int64(stored.CheckpointEvent.CreatedAt), 0).UTC()

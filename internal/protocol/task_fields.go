@@ -8,6 +8,11 @@ import (
 	"strings"
 )
 
+// IsEpicIssueType reports whether the issue type denotes a hierarchy container.
+func IsEpicIssueType(issueType string) bool {
+	return strings.EqualFold(strings.TrimSpace(issueType), "epic")
+}
+
 // TaskMutationField is the closed rich-field vocabulary accepted by the V3
 // task mutation compiler. Lifecycle-managed fields are named here so callers
 // can describe the complete rich surface, but they are not direct scalar
