@@ -217,6 +217,16 @@ func runBoardTask(cmd *cobra.Command, args []string, op string, cfg boardConfig)
 			return err
 		}
 		if op == "get" {
+			if !coordinate {
+				events, err = client.Query(ctx, boardFilters(cfg, ref, true, op))
+				if err != nil {
+					return exitError(exitIncomplete, fmt.Errorf("board query did not reach EOSE: %w", err))
+				}
+				state = board.Project(events, cfg.owner, cfg.grant, nostr.Now())
+				if _, err = resolveBoardTask(state, ref, true); err != nil {
+					return err
+				}
+			}
 			record := boardRecord(ref, state.Tasks[ref])
 			if agentJSON(cmd) {
 				return writeJSON(cmd.OutOrStdout(), taskEnvelope{Schema: "nostrig.task.v1", Task: record})
@@ -268,8 +278,9 @@ func boardFilters(cfg boardConfig, id string, coordinate bool, op string) []nost
 		{Kinds: []nostr.Kind{board.StateKind}, Authors: []nostr.PubKey{cfg.grant}, Tags: nostr.TagMap{}},
 		{Kinds: board.StatusKinds},
 	}
-	if op == "get" {
-		filters = append(filters, nostr.Filter{Kinds: []nostr.Kind{nostr.KindComment}, Tags: nostr.TagMap{"K": {"30900"}}})
+	if !coordinate && op != "ready" {
+		filters[1].Tags["d"] = []string{id}
+		return filters[:2] // Resolve only the definition; scope related events by coordinate.
 	}
 	if coordinate {
 		author, taskID, _ := board.ParseAddress(id)
@@ -278,10 +289,8 @@ func boardFilters(cfg boardConfig, id string, coordinate bool, op string) []nost
 		filters[2].Tags["d"] = []string{id}
 		filters[3].Tags = nostr.TagMap{"a": {id}}
 		if op == "get" {
-			filters[4].Tags = nostr.TagMap{"A": {id}}
+			filters = append(filters, nostr.Filter{Kinds: []nostr.Kind{nostr.KindComment}, Tags: nostr.TagMap{"A": {id}}})
 		}
-	} else if op != "ready" {
-		filters[1].Tags["d"] = []string{id}
 	}
 	return filters
 }
@@ -350,9 +359,12 @@ func boardWriteError(ctx context.Context, op string, err error) error {
 	}
 	var incomplete boardclient.Incomplete
 	var rejected boardclient.Rejection
+	var lost boardclient.ClaimLost
 	switch {
 	case errors.As(err, &incomplete):
 		return exitError(exitIncomplete, err)
+	case errors.As(err, &lost):
+		return exitError(exitConflict, err)
 	case errors.As(err, &rejected):
 		reason := string(rejected)
 		if op == "claim" && strings.HasPrefix(reason, "claimed:") {

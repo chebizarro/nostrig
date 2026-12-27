@@ -122,3 +122,76 @@ func TestClaimRequiresOKAndFreshVerifiedGrant(t *testing.T) {
 		})
 	}
 }
+
+func TestQueryAuthenticatesAndWaitsForRelayEOSE(t *testing.T) {
+	key := nostr.Generate()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		read := func() nostr.Envelope {
+			_, b, err := c.Read(ctx)
+			if err != nil {
+				t.Errorf("read: %v", err)
+				return nil
+			}
+			e, err := nostr.ParseMessage(string(b))
+			if err != nil {
+				t.Errorf("parse: %v", err)
+			}
+			return e
+		}
+		send := func(e nostr.Envelope) {
+			b, err := e.MarshalJSON()
+			if err == nil {
+				err = c.Write(ctx, websocket.MessageText, b)
+			}
+			if err != nil {
+				t.Errorf("write: %v", err)
+			}
+		}
+		req, ok := read().(*nostr.ReqEnvelope)
+		if !ok {
+			t.Error("expected unauthenticated REQ")
+			return
+		}
+		challenge := "board-auth-test"
+		send(&nostr.AuthEnvelope{Challenge: &challenge})
+		send(&nostr.ClosedEnvelope{SubscriptionID: req.SubscriptionID, Reason: "auth-required: login"})
+		auth, ok := read().(*nostr.AuthEnvelope)
+		if !ok || auth.Event.Kind != nostr.KindClientAuthentication || !auth.Event.CheckID() ||
+			!auth.Event.VerifySignature() || auth.Event.PubKey != nostr.GetPublicKey(key) ||
+			board.TagValue(auth.Event, "challenge") != challenge || board.TagValue(auth.Event, "relay") != "ws://"+r.Host {
+			t.Error("expected a signed, challenge-bound AUTH event")
+			return
+		}
+		send(&nostr.OKEnvelope{EventID: auth.Event.ID, OK: true})
+		retry, ok := read().(*nostr.ReqEnvelope)
+		if !ok || retry.SubscriptionID != req.SubscriptionID || len(retry.Filters) != 1 ||
+			!nostr.FilterEqual(req.Filters[0], retry.Filters[0]) {
+			t.Error("expected the same REQ after AUTH OK")
+			return
+		}
+		end := nostr.EOSEEnvelope(retry.SubscriptionID)
+		send(&end)
+		if close, ok := read().(*nostr.CloseEnvelope); !ok || string(*close) != retry.SubscriptionID {
+			t.Error("expected CLOSE after EOSE")
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), func(_ context.Context, e *nostr.Event) error { return e.Sign(key) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	events, err := c.Query(ctx, []nostr.Filter{{Kinds: []nostr.Kind{board.StateKind}}})
+	if err != nil || len(events) != 0 {
+		t.Fatalf("query returned %d events, err=%v", len(events), err)
+	}
+}

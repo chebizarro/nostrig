@@ -19,6 +19,11 @@ type Incomplete struct{ Err error }
 func (e Incomplete) Error() string { return e.Err.Error() }
 func (e Incomplete) Unwrap() error { return e.Err }
 
+// ClaimLost means a fresh verified grant named another key.
+type ClaimLost struct{}
+
+func (ClaimLost) Error() string { return "board granted the task to another claimant" }
+
 type Rejection string
 
 func (r Rejection) Error() string { return string(r) }
@@ -207,13 +212,17 @@ func (c *Client) Claim(ctx context.Context, ref string, issuer, holder nostr.Pub
 			(latest.Kind == 0 || nostr.IsOlder(latest, e)) {
 			latest = e
 		}
-		return latest.Kind != 0 && board.TagValue(latest, "p") == holder.Hex() && board.Expiration(latest) > nostr.Now()
+		return latest.Kind != 0 && board.Expiration(latest) > nostr.Now()
 	})
 	if err == nil && board.Expiration(latest) <= nostr.Now() {
 		err = fmt.Errorf("grant expired before claim completed")
 	}
 	if err == nil {
-		grant = latest
+		if board.TagValue(latest, "p") != holder.Hex() {
+			err = ClaimLost{}
+		} else {
+			grant = latest
+		}
 	}
 	return
 }
