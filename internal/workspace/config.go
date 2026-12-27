@@ -99,6 +99,9 @@ func (e *EnvReferenceError) Error() string {
 
 // Config is the strict, versioned .manifest/workspace.json contract.
 type Config struct {
+	BoardRelayURL                string          `json:"board_relay_url,omitempty"`
+	BoardGrantPubkey             string          `json:"board_grant_pubkey,omitempty"`
+	BoardOwnerPubkey             string          `json:"board_owner_pubkey,omitempty"`
 	Schema                       string          `json:"schema"`
 	RepositoryAddr               string          `json:"repository_addr"`
 	Relays                       []string        `json:"relays"`
@@ -227,6 +230,9 @@ func NormalizeConfig(config Config) (Config, error) {
 	}
 	return Config{
 		Schema:                               SchemaV1,
+		BoardRelayURL:                        config.BoardRelayURL,
+		BoardGrantPubkey:                     config.BoardGrantPubkey,
+		BoardOwnerPubkey:                     config.BoardOwnerPubkey,
 		RepositoryAddr:                       repository,
 		Relays:                               relays,
 		BlossomServers:                       blossomServers,

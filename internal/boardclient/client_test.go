@@ -1,0 +1,124 @@
+package boardclient
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"fiatjaf.com/nostr"
+	"git.sharegap.net/cascadia/cascadia-go/board"
+	"github.com/coder/websocket"
+)
+
+func TestClaimRequiresOKAndFreshVerifiedGrant(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		ok, after, success bool
+	}{
+		{"grant before OK", true, false, true},
+		{"OK before grant", true, true, true},
+		{"OK without grant", true, false, false},
+		{"grant without OK", false, true, false},
+		{"negative OK after grant", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			worker, issuer, forger := nostr.Generate(), nostr.Generate(), nostr.Generate()
+			holder := nostr.GetPublicKey(worker)
+			grantAuthor := nostr.GetPublicKey(issuer)
+			ref := "30900:" + holder.Hex() + ":test"
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				defer c.CloseNow()
+				ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+				defer cancel()
+				read := func() nostr.Envelope {
+					_, b, err := c.Read(ctx)
+					if err != nil {
+						t.Errorf("read: %v", err)
+						return nil
+					}
+					v, err := nostr.ParseMessage(string(b))
+					if err != nil {
+						t.Errorf("parse: %v", err)
+					}
+					return v
+				}
+				send := func(e nostr.Envelope) {
+					b, err := e.MarshalJSON()
+					if err == nil {
+						err = c.Write(ctx, websocket.MessageText, b)
+					}
+					if err != nil {
+						t.Errorf("send: %v", err)
+					}
+				}
+				req, ok := read().(*nostr.ReqEnvelope)
+				if !ok {
+					t.Error("expected REQ before claim")
+					return
+				}
+				sub := req.SubscriptionID
+				grant := func(sk nostr.SecretKey, grantee nostr.PubKey, stamp, expiry nostr.Timestamp) *nostr.EventEnvelope {
+					e := nostr.Event{Kind: board.StateKind, CreatedAt: stamp, Tags: nostr.Tags{
+						{"domain", "manifest"}, {"schema", board.GrantSchema}, {"d", ref}, {"a", ref},
+						{"p", grantee.Hex()}, {"expiration", strconv.FormatInt(int64(expiry), 10)},
+					}}
+					if err := e.Sign(sk); err != nil {
+						t.Errorf("sign test grant: %v", err)
+					}
+					return &nostr.EventEnvelope{SubscriptionID: &sub, Event: e}
+				}
+				stored := grant(issuer, holder, nostr.Now(), nostr.Now()+30)
+				send(stored)
+				end := nostr.EOSEEnvelope(sub)
+				send(&end)
+				claim, ok := read().(*nostr.EventEnvelope)
+				if !ok || claim.Kind != board.ClaimKind {
+					t.Error("expected claim EVENT")
+					return
+				}
+				fresh := grant(issuer, holder, claim.CreatedAt+1, claim.CreatedAt+60)
+				ack := &nostr.OKEnvelope{EventID: claim.ID, OK: tc.ok, Reason: "test relay"}
+				if tc.success {
+					if tc.after {
+						send(ack)
+						send(fresh)
+					} else {
+						send(fresh)
+						send(ack)
+					}
+				} else if tc.ok {
+					send(ack)
+					send(stored) // previous snapshot ID, replayed after EOSE
+					send(grant(forger, holder, claim.CreatedAt+2, claim.CreatedAt+60))
+					send(grant(issuer, holder, claim.CreatedAt+2, claim.CreatedAt-1))
+				} else {
+					send(fresh)
+					if !tc.after {
+						send(ack)
+					}
+				}
+				_ = c.Close(websocket.StatusNormalClosure, "script complete")
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			c, err := Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), func(_ context.Context, e *nostr.Event) error { return e.Sign(worker) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			_, g, ok, err := c.Claim(ctx, ref, grantAuthor, holder)
+			if ok != tc.ok || (err == nil) != tc.success || (g.Kind != 0) != tc.success {
+				t.Fatalf("OK=%v grant=%v err=%v; want OK=%v success=%v", ok, g.Kind != 0, err, tc.ok, tc.success)
+			}
+		})
+	}
+}

@@ -129,10 +129,12 @@ func (o mutationOptions) queuePolicy() cliapp.QueuePolicy {
 }
 
 type taskRecordJSON struct {
-	EventID     string                   `json:"event_id,omitempty"`
-	Revision    string                   `json:"revision,omitempty"`
-	EvidenceIDs []string                 `json:"evidence_ids"`
-	Task        *taskmodel.IssueDocument `json:"task"`
+	Coordinate   string                   `json:"coordinate,omitempty"`
+	GrantExpires gonostr.Timestamp        `json:"grant_expires,omitempty"`
+	EventID      string                   `json:"event_id,omitempty"`
+	Revision     string                   `json:"revision,omitempty"`
+	EvidenceIDs  []string                 `json:"evidence_ids"`
+	Task         *taskmodel.IssueDocument `json:"task"`
 }
 
 type taskEnvelope struct {
@@ -231,6 +233,7 @@ func newTaskCmd() *cobra.Command {
 		newTaskLifecycleCmd("delete"), newTaskLifecycleCmd("restore"), newTaskLifecycleCmd("purge"), newTaskSupersedeCmd(), newTaskWatchCmd(),
 		newTaskCommentCmd(), newTaskNoteCmd(),
 	)
+	configureBoardCommands(cmd)
 	return cmd
 }
 

@@ -31,9 +31,9 @@ for patch_file in "${PATCHES[@]}"; do
   [ -f "$patch_file" ] || { echo "FAIL: patch missing at $patch_file"; exit 1; }
 done
 
-# The version we forked from is the one still named in the require block.
-VERSION="$(awk '$1=="fiatjaf.com/nostr" {print $2; exit}' "$REPO/go.mod")"
-[ -n "$VERSION" ] || { echo "FAIL: no fiatjaf.com/nostr require line in go.mod"; exit 1; }
+# The fork base is independent of the module graph's selected version.
+VERSION="$(awk -F '`' '/^\| Forked at \|/ {print $2; exit}' "$REPO/third_party/README.md")"
+[ -n "$VERSION" ] || { echo "FAIL: no documented fork base version"; exit 1; }
 echo "fork base version: $VERSION"
 
 # Get a pristine copy of that exact version, downloading only if the module
