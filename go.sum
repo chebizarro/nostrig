@@ -1,7 +1,5 @@
 fiatjaf.com/lib v0.3.7 h1:mXZOn7NrUcjSdy4oNvwQyAmes7Ueb+Zr5hjqMIe2dxI=
 fiatjaf.com/lib v0.3.7/go.mod h1:UlHaZvPHj25PtKLh9GjZkUHRmQ2xZ8Jkoa4VRaLeeQ8=
-git.sharegap.net/cascadia/cascadia-go v1.5.1-0.20261227005353-1f558ce737aa h1:ZmeH97gXCaPy6lRP1/oV2wcN3jeWTyYdLXKDmoJrCf8=
-git.sharegap.net/cascadia/cascadia-go v1.5.1-0.20261227005353-1f558ce737aa/go.mod h1:a8iK8jk9CZthhuE/RBieRGmU+rHPa0rXR9Hrj6KaVI8=
 git.sharegap.net/cascadia/cascadia-go v1.5.1-0.20261227012756-3ed62f25c44c h1:4fOR4NXj8LTLY47LKmouEOWcMYA+xhwsOMnzHmbSSQM=
 git.sharegap.net/cascadia/cascadia-go v1.5.1-0.20261227012756-3ed62f25c44c/go.mod h1:a8iK8jk9CZthhuE/RBieRGmU+rHPa0rXR9Hrj6KaVI8=
 github.com/ImVexed/fasturl v0.0.0-20230304231329-4e41488060f3 h1:ClzzXMDDuUbWfNNZqGeYq4PnYOlwlOVIvSyNaIy0ykg=
