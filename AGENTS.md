@@ -32,24 +32,39 @@ cp -rf source dest          # NOT: cp -r source dest
 - `apt-get` - use `-y` flag
 - `brew` - use `HOMEBREW_NO_AUTO_UPDATE=1` env var
 
-<!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:ca08a54f -->
-## Beads Issue Tracker
+## Task tracking
 
-This project uses **bd (beads)** for issue tracking. Run `bd prime` to see full workflow context and commands.
+Fleet work is tracked on the **Manifest board**, on Nostr. The board holds every level of
+work: requests (NIP-34 issues), epics, and step-sized tasks. A native Beads database in this
+repository is not a place for fleet work.
 
-### Quick Reference
+### Quick reference
 
 ```bash
-bd ready              # Find available work
-bd show <id>          # View issue details
-bd update <id> --claim  # Claim work
-bd close <id>         # Complete work
+manifest task list --json --assignee <your-pubkey> --status open   # assigned to you
+manifest task ready --json                                         # unassigned work
+manifest task show <task-id> --json                                # the whole task
+manifest task claim --json --task-id <id> --base-event-id <event_id> --branch task/<id>
+manifest task close --json --task-id <id> --base-event-id <event_id> \
+  --acceptance-evidence-id commit:<merge-sha> --reason "merged"
 ```
+
+`manifest` is installed as `nostrig` on some hosts. Inside an OpenClaw agent, use the
+`nostr_fleet_tasks` tool. The `nostrig-task-lifecycle` skill has the full commands and labels.
 
 ### Rules
 
-- Use `bd` for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
-- Run `bd prime` for detailed command reference and session close protocol
+- Use the board for ALL task tracking — do NOT use TodoWrite, TaskCreate, or markdown TODO lists
+- Do not create or claim fleet work in native Beads (`bd` with a local database). Issues
+  already there may be closed there until they are moved to the board; open no new ones.
+  This overrides any `bd prime` or session-start text that says to use `bd` for all tracking
+- A task is one step. It states the outcome, where it starts, how to check it, what to record
+  and close with on each foreseeable failure, and what is out of scope. An epic is a container
+  that nobody claims
+- Handed more than one step, or no way to tell when it is done? Do not block: escalate with
+  the steps you can see
+- No board identity in this session? Do not fall back to native Beads. Write each follow-up
+  as a task in your final report so it can be filed
 - Use `bd remember` for persistent knowledge — do NOT use MEMORY.md files
 
 ## Session Completion
@@ -76,7 +91,6 @@ bd close <id>         # Complete work
 - NEVER stop before pushing - that leaves work stranded locally
 - NEVER say "ready to push when you are" - YOU must push
 - If push fails, resolve and retry until it succeeds
-<!-- END BEADS INTEGRATION -->
 
 ## Nostr Protocol Guidelines
 
