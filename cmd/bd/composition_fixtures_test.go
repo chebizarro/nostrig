@@ -14,7 +14,7 @@ import (
 // prime --no-memory is the deterministic half of prime: guidance only, with no
 // relay query, so it pins the frozen guidance text itself.
 func TestPrimeGuidanceFixture(t *testing.T) {
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	clearRelayEnv(t)
 	for _, key := range []string{"MANIFEST_REPO_ADDR", "MANIFEST_INDEX_DB"} {
 		t.Setenv(key, "placeholder")
@@ -29,7 +29,7 @@ func TestPrimeGuidanceFixture(t *testing.T) {
 }
 
 func TestBondErrorFixture(t *testing.T) {
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	result := run(t, "--json", "mol", "bond")
 	if result.exit != bdcompat.ExitNotImplemented {
 		t.Fatalf("exit = %d, want %d", result.exit, bdcompat.ExitNotImplemented)
@@ -41,7 +41,7 @@ func TestBondErrorFixture(t *testing.T) {
 }
 
 func TestSetupJSONFixture(t *testing.T) {
-	root := t.TempDir()
+	root := bdWorkspaceDir(t)
 	chdir(t, root)
 	clearRelayEnv(t)
 	result := run(t, "--json", "setup",

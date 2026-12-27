@@ -52,7 +52,7 @@ func TestBDPoursACookedFormulaTheCoordinatorAccepts(t *testing.T) {
 	formulaRoot, formulaSource := formulaFixture(t)
 	protoPath := filepath.Join(formulaRoot, "proto.json")
 
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	index := seedIndex(t, true)
 	cooked := index.run(t, "--json", "cook", formulaSource,
 		"--formula-root", formulaRoot, "--out", protoPath)
@@ -122,7 +122,7 @@ func TestTheCorpusPourRequestIsOneTheCoordinatorAccepts(t *testing.T) {
 func TestAPourThatBindsNothingIsRefusedForTheRequiredVariable(t *testing.T) {
 	formulaRoot, formulaSource := formulaFixture(t)
 	protoPath := filepath.Join(formulaRoot, "proto.json")
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	index := seedIndex(t, true)
 	if cooked := index.run(t, "--json", "cook", formulaSource,
 		"--formula-root", formulaRoot, "--out", protoPath); cooked.exit != bdcompat.ExitSuccess {
@@ -156,7 +156,7 @@ func TestAPourThatBindsNothingIsRefusedForTheRequiredVariable(t *testing.T) {
 func TestAPourWhoseCategoryDisagreesWithItsProtoIsRefused(t *testing.T) {
 	formulaRoot, formulaSource := formulaFixture(t)
 	protoPath := filepath.Join(formulaRoot, "proto.json")
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	index := seedIndex(t, true)
 	if cooked := index.run(t, "--json", "cook", formulaSource,
 		"--formula-root", formulaRoot, "--out", protoPath); cooked.exit != bdcompat.ExitSuccess {

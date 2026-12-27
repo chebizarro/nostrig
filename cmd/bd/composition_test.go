@@ -36,7 +36,7 @@ func formulaFixture(t *testing.T) (string, string) {
 // are both local, so demanding configuration would be a false prerequisite.
 func TestCookNeedsNoWorkspace(t *testing.T) {
 	root, source := formulaFixture(t)
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	result := run(t, "--json", "cook", source, "--formula-root", root,
 		"--out", filepath.Join(root, "proto.json"))
 	if result.exit != bdcompat.ExitSuccess {
@@ -52,7 +52,7 @@ func TestCookNeedsNoWorkspace(t *testing.T) {
 // identity a pour later refers to.
 func TestCookIsDeterministic(t *testing.T) {
 	root, source := formulaFixture(t)
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	first := run(t, "--json", "cook", source, "--formula-root", root, "--out", filepath.Join(root, "a.json"))
 	second := run(t, "--json", "cook", source, "--formula-root", root, "--out", filepath.Join(root, "b.json"))
 	if first.exit != bdcompat.ExitSuccess || second.exit != bdcompat.ExitSuccess {
@@ -67,7 +67,7 @@ func TestCookIsDeterministic(t *testing.T) {
 
 func TestCookRejectsInvalidVariableBinding(t *testing.T) {
 	root, source := formulaFixture(t)
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	result := run(t, "cook", source, "--formula-root", root, "--var", "novalue")
 	if result.exit == bdcompat.ExitSuccess {
 		t.Fatalf("a malformed --var must fail, got exit 0")
@@ -79,7 +79,7 @@ func TestCookRejectsInvalidVariableBinding(t *testing.T) {
 
 // bond and distill have no backend, so they must fail identically anywhere.
 func TestMoleculeStubsFailDeterministically(t *testing.T) {
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	for _, name := range []string{"bond", "distill"} {
 		result := run(t, "--json", "mol", name)
 		if result.exit != bdcompat.ExitNotImplemented {
@@ -109,7 +109,7 @@ func TestMoleculeGroupExposesServedAndStubbedSubcommands(t *testing.T) {
 }
 
 func TestExportRequiresAWorkspace(t *testing.T) {
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	clearRelayEnv(t)
 	for _, key := range []string{"MANIFEST_REPO_ADDR", "MANIFEST_INDEX_DB"} {
 		t.Setenv(key, "placeholder")
@@ -167,29 +167,40 @@ func TestImportRefusesNoWait(t *testing.T) {
 
 // setup creates the workspace, so it must run without one already existing.
 func TestSetupInitializesAWorkspace(t *testing.T) {
-	root := t.TempDir()
-	chdir(t, root)
-	clearRelayEnv(t)
-	result := run(t, "--json", "setup",
-		"--repo-addr", bdTestRepository, "--relay", "wss://relay.example")
-	if result.exit != bdcompat.ExitSuccess {
-		t.Fatalf("exit = %d (stderr %q)", result.exit, result.stderr)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", home)
+	if err := os.Mkdir(filepath.Join(home, ".beads"), 0700); err != nil {
+		t.Fatal(err)
 	}
-	data := decodeResult(t, result.stdout)
-	if data["status"] != "created" {
-		t.Errorf("status = %v, want created", data["status"])
-	}
-	if _, err := os.Stat(filepath.Join(root, ".manifest", "workspace.json")); err != nil {
-		t.Fatalf("setup must create the workspace marker: %v", err)
-	}
-	if _, present := data["guidance"]; !present {
-		t.Error("setup must emit the frozen guidance")
-	}
+	t.Run("below a Beads home", func(t *testing.T) {
+		root := bdWorkspaceDir(t)
+		chdir(t, root)
+		clearRelayEnv(t)
+		result := run(t, "--json", "setup",
+			"--repo-addr", bdTestRepository, "--relay", "wss://relay.example")
+		if result.exit != bdcompat.ExitSuccess {
+			t.Fatalf("exit = %d (stderr %q)", result.exit, result.stderr)
+		}
+		data := decodeResult(t, result.stdout)
+		if data["status"] != "created" {
+			t.Errorf("status = %v, want created", data["status"])
+		}
+		if _, err := os.Stat(filepath.Join(root, ".manifest", "workspace.json")); err != nil {
+			t.Fatalf("setup must create the workspace marker: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(home, ".manifest")); !os.IsNotExist(err) {
+			t.Fatalf("setup escaped into the parent of the fixture: %v", err)
+		}
+		if _, present := data["guidance"]; !present {
+			t.Error("setup must emit the frozen guidance")
+		}
+	})
 }
 
 // A repeated setup with the same configuration is a visible no-op.
 func TestSetupIsIdempotent(t *testing.T) {
-	root := t.TempDir()
+	root := bdWorkspaceDir(t)
 	chdir(t, root)
 	clearRelayEnv(t)
 	args := []string{"--json", "setup", "--repo-addr", bdTestRepository, "--relay", "wss://relay.example"}
@@ -207,7 +218,7 @@ func TestSetupIsIdempotent(t *testing.T) {
 
 // A .beads directory selects the root but is never imported.
 func TestSetupUsesBeadsHintAsRootOnly(t *testing.T) {
-	root := t.TempDir()
+	root := bdWorkspaceDir(t)
 	beadsDir := filepath.Join(root, ".beads")
 	if err := os.MkdirAll(beadsDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -240,7 +251,7 @@ func TestSetupUsesBeadsHintAsRootOnly(t *testing.T) {
 // Onboarding an unconfigured directory reports actionable steps and exits 7
 // rather than failing opaquely.
 func TestOnboardReportsMissingWorkspaceAsSteps(t *testing.T) {
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	clearRelayEnv(t)
 	for _, key := range []string{"MANIFEST_REPO_ADDR", "MANIFEST_INDEX_DB"} {
 		t.Setenv(key, "placeholder")

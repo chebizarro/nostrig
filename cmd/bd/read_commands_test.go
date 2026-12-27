@@ -70,7 +70,7 @@ func (s seededIndex) run(t *testing.T, args ...string) invocation {
 	}
 	// A bare temp directory keeps .manifest/.beads discovery out of the way;
 	// configuration comes from the environment only.
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	return run(t, args...)
 }
 
@@ -80,7 +80,7 @@ func (s seededIndex) runStdin(t *testing.T, stdin string, args ...string) invoca
 	for key, value := range s.env {
 		t.Setenv(key, value)
 	}
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	return runWithStdin(t, stdin, args...)
 }
 
@@ -402,7 +402,7 @@ func normalizeVolatile(payload string) string {
 }
 
 func TestMissingWorkspaceExitsUsageWithEmptyStdout(t *testing.T) {
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	for _, key := range []string{"MANIFEST_REPO_ADDR", "MANIFEST_INDEX_DB", "NOSTRIG_REPO_ADDR"} {
 		t.Setenv(key, "")
 		os.Unsetenv(key)

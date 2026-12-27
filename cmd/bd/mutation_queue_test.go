@@ -21,7 +21,7 @@ import (
 // deliberately not enough.
 func queueWorkspace(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	root := bdWorkspaceDir(t)
 	fixture, err := bdfixture.Seed(context.Background(),
 		filepath.Join(root, "index.db"), bdfixture.SharedSeedSpec(true))
 	if err != nil {

@@ -53,6 +53,13 @@ func (b *WorkspaceBuilder) Create(ctx context.Context, scenario Scenario) (Works
 	}
 	workspace := &fileWorkspace{root: root, env: map[string]string{}}
 
+	// Keep production discovery inside the fixture even when TMPDIR sits
+	// below a developer's workspace or Beads marker.
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
+		_ = workspace.Close()
+		return nil, err
+	}
+
 	// Every workspace carries a nested directory so a scenario can certify
 	// upward discovery without the builder having to know which one does.
 	if err := os.MkdirAll(filepath.Join(root, "nested"), 0o755); err != nil {

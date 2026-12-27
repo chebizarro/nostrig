@@ -117,8 +117,11 @@ func TestDiscoverBeadsHintRejectsUnsafeMarkers(t *testing.T) {
 	})
 }
 
-func TestDiscoverBeadsHintNotFoundWithoutGitBoundary(t *testing.T) {
+func TestDiscoverBeadsHintNotFoundWithinFixture(t *testing.T) {
 	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := DiscoverBeadsHint(root); !errors.Is(err, ErrBeadsHintNotFound) {
 		t.Fatalf("error = %v, want ErrBeadsHintNotFound", err)
 	}

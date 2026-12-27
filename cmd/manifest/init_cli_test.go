@@ -13,6 +13,9 @@ import (
 
 func TestInitCommandCreatesStrictIdempotentWorkspaceWithoutExposingSigner(t *testing.T) {
 	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(root)
 	t.Setenv("MANIFEST_TEST_SIGNER_SECRET", "bunker://must-not-appear")
 	owner := strings.Repeat("a", 64)
@@ -55,6 +58,9 @@ func TestInitCommandCreatesStrictIdempotentWorkspaceWithoutExposingSigner(t *tes
 
 func TestInitCommandRejectsIndexOutsideWorkspace(t *testing.T) {
 	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(root)
 	owner := strings.Repeat("a", 64)
 	cmd := newRootCmd()

@@ -37,6 +37,16 @@ type invocationGate struct {
 	options *globalOptions
 }
 
+// Workspace discovery stops at a Git boundary, not at HOME or TMPDIR.
+func bdWorkspaceDir(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
 func chdir(t *testing.T, dir string) {
 	t.Helper()
 	previous, err := os.Getwd()
@@ -53,7 +63,7 @@ func chdir(t *testing.T, dir string) {
 // projection, a served command fails with actionable initialization guidance,
 // writes nothing to stdout, and never opens the JSONL file.
 func TestServedCommandInBeadsOnlyDirectoryFailsWithInitializationGuidance(t *testing.T) {
-	root := t.TempDir()
+	root := bdWorkspaceDir(t)
 	directory := filepath.Join(root, ".beads")
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		t.Fatal(err)
@@ -101,7 +111,7 @@ func TestServedCommandInBeadsOnlyDirectoryFailsWithInitializationGuidance(t *tes
 // A corrupt Manifest marker produces the corrupt-config error rather than the
 // compatibility fallback: fail closed, never mask.
 func TestServedCommandWithCorruptManifestConfigFailsClosed(t *testing.T) {
-	root := t.TempDir()
+	root := bdWorkspaceDir(t)
 	marker := filepath.Join(root, ".manifest", "workspace.json")
 	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
 		t.Fatal(err)
@@ -130,7 +140,7 @@ func TestServedCommandWithCorruptManifestConfigFailsClosed(t *testing.T) {
 // Stubs must fail identically anywhere, so the gate never resolves a workspace
 // for them.
 func TestStubsDoNotResolveTheWorkspace(t *testing.T) {
-	root := t.TempDir()
+	root := bdWorkspaceDir(t)
 	chdir(t, root)
 
 	gate, _ := gateFor(t, "dolt")
@@ -143,7 +153,7 @@ func TestStubsDoNotResolveTheWorkspace(t *testing.T) {
 }
 
 func TestStubFailsIdenticallyOutsideAnyWorkspace(t *testing.T) {
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	result := run(t, "--json", "dolt", "push")
 	if result.exit != bdcompat.ExitNotImplemented {
 		t.Fatalf("exit = %d, want %d", result.exit, bdcompat.ExitNotImplemented)

@@ -29,7 +29,7 @@ func TestACreateAgainstAnUnreachableRelayExitsIncomplete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	chdir(t, t.TempDir())
+	chdir(t, bdWorkspaceDir(t))
 	index := seedIndex(t, true)
 	// A local-dev key so signing is not what fails; the outage must be.
 	t.Setenv("NOSTR_PRIVATE_KEY", strings.Repeat("a", 64))
