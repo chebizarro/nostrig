@@ -580,7 +580,11 @@ web-e2e: web-build
 # because a skipped live tier reported as a pass is worse than no live tier at
 # all. It is emphatically not a substitute for `make acceptance-live`, which
 # owns the coordinator's own handler semantics.
+#
+# It installs its own browser, as `web-e2e` does: CI's `web` job runs this
+# target without running `web-e2e` first, and failed for want of a chromium.
 web-e2e-live:
+	$(PNPM_RUN) exec playwright install --with-deps chromium
 	@echo "starting a disposable relay on 127.0.0.1:$(WEB_E2E_RELAY_PORT)"
 	@docker run -d --rm --name $(WEB_E2E_RELAY_NAME) -p $(WEB_E2E_RELAY_PORT):8080 $(WEB_E2E_RELAY_IMAGE) >/dev/null
 	@sleep 4
