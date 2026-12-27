@@ -14,6 +14,27 @@ Manifest's canonical task event is authoritative. Local Beads files, chat messag
 and dashboards are projections or discussion surfaces. Never edit before an
 authoritative claim succeeds.
 
+## Direct board relay lifecycle
+
+For a board workspace, configure `MANIFEST_BOARD_RELAY_URL`,
+`MANIFEST_BOARD_OWNER_PUBKEY`, and `MANIFEST_BOARD_GRANT_PUBKEY` (or the
+corresponding `board_*` workspace fields) and use the existing signer. Follow
+this lifecycle instead of the ContextVM workflow below:
+
+1. Run `manifest task ready --json` (optionally `--role <role>`). Take the task's
+   full `coordinate` from that result.
+2. Run `manifest task claim --task-id "$coord" --json`. Start work only on
+   exit 0 with a `grant_event_id` and a live `expires_at`. Exit 3 means take
+   other work. After exit 5, run `task get` before deciding whether to retry;
+   exit 7 is incomplete evidence, not an empty board.
+3. Report via `manifest task comment add "$coord" --body "$note" --json`, or
+   escalate for triage with `manifest task escalate "$coord" --reason "$reason" --json`.
+4. After merge, run `manifest task close --task-id "$coord" --reason merged
+   --acceptance-evidence-id "commit:$merge_sha" --json`. Respect rejection
+   reasons (including protected-class review requirements).
+
+Do not supply a ContextVM recipient, base event ID, or a local queue in board mode.
+
 ## Required configuration
 
 Configure these outside argv (the matching `NOSTRIG_*` names remain deprecated fallbacks and emit a one-time warning):

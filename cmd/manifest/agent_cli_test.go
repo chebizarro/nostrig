@@ -87,7 +87,7 @@ func TestAgentWorkflowCommandsAreRegistered(t *testing.T) {
 		got = append(got, child.Name())
 	}
 	sort.Strings(got)
-	want := []string{"archive", "assign", "block", "children", "claim", "close", "comment", "create", "defer", "delete", "diff", "duplicate", "duplicate-merge", "duplicates", "find-duplicates", "get", "history", "hook", "list", "note", "pin", "purge", "ready", "release", "reopen", "restore", "search", "show", "supersede", "unarchive", "undefer", "unhook", "unpin", "update", "watch"}
+	want := []string{"archive", "assign", "block", "children", "claim", "close", "comment", "create", "defer", "delete", "diff", "duplicate", "duplicate-merge", "duplicates", "escalate", "find-duplicates", "get", "history", "hook", "list", "note", "pin", "purge", "ready", "release", "reopen", "restore", "search", "show", "supersede", "unarchive", "undefer", "unhook", "unpin", "update", "watch"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("task commands=%v, want %v", got, want)
 	}

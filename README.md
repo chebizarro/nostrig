@@ -180,6 +180,44 @@ fuzzy-matches or creates issues.
 See [docs/nip34-reconciliation.md](./docs/nip34-reconciliation.md) for the trust,
 revision, echo-suppression, repair, and field-authority contracts.
 
+### Direct board relay mode
+
+Configure all three values to use the board instead of the ContextVM task path:
+
+| Environment | `.manifest/workspace.json` field |
+| --- | --- |
+| `MANIFEST_BOARD_RELAY_URL` | `board_relay_url` |
+| `MANIFEST_BOARD_OWNER_PUBKEY` | `board_owner_pubkey` |
+| `MANIFEST_BOARD_GRANT_PUBKEY` | `board_grant_pubkey` |
+
+Use a WebSocket URL and two distinct hex public keys. Environment overrides
+workspace fields. Leave all three unset to keep the existing task path. Use
+the existing signer configuration (NIP-46 in production); board mode does not
+use a ContextVM recipient, local index or mutation queue.
+
+```sh
+manifest task create --task-id example --title "Fix the build" --label role:worker --json
+manifest task ready --role worker --json
+manifest task get --task-id "$coord" --json
+manifest task claim --task-id "$coord" --json
+manifest task comment add "$coord" --body "Build now passes" --json
+manifest task escalate "$coord" --reason "Needs triage" --json
+manifest task close --task-id "$coord" --reason merged --acceptance-evidence-id "commit:$merge_sha" --json
+```
+
+Use the task `coordinate` from create/get/ready as `$coord` (short IDs must be
+unambiguous). IDs are limited to 30 bytes; `--depends-on` takes full coordinates.
+Without `--role`, ready uses the caller's owner-signed role memberships. Escalate
+adds a comment labeled `role:foreman`; it does not change the task's role.
+
+A successful claim requires both relay acceptance and a fresh verified grant
+for the signer. Its JSON result includes `grant_event_id` and `expires_at`
+(Unix seconds). Exit codes: 0 success; 3 claim lost/held; 4 not found; 5 outcome
+unconfirmed (get before retrying); 6 relay rejection (reason on stderr);
+7 incomplete read (no EOSE). Other task subcommands are not available in board
+mode. To run the disposable relay integration test, set
+`MANIFEST_BOARD_TEST_RELAY` to the relay binary path.
+
 ### Claim a task
 
 `claim` publishes a ContextVM intent event (`kind 25910`, method `task/claim`) to dispatch a claim request to a worker or fleet agent:
