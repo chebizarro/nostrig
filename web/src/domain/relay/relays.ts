@@ -4,28 +4,22 @@ import { WireError } from '../wire/types'
 export const CANONICAL_FLEET_RELAYS: readonly string[] = ['wss://relay.sharegap.net']
 
 /**
- * Operators of open public relays. The fleet talks to its own relays; a relay
- * on one of these domains, or a subdomain of one, is never contacted.
+ * Relay operators the fleet does not use: they reject or rate-limit its
+ * pushes, need payment for writes, or are gone (checked 2027-01-01). Other
+ * public relays are fine. A relay on one of these domains, or a subdomain of
+ * one, is never contacted.
  */
 const PUBLIC_RELAY_DOMAINS: readonly string[] = [
   'damus.io',
   'nos.lol',
-  'primal.net',
   'nostr.wine',
-  'nostr.band',
-  'snort.social',
-  'nostr.mom',
-  'offchain.pub',
-  'nostr.bg',
-  'purplepag.es',
   'nostr.land',
+  'nostr.band',
+  'nostr.mom',
+  'nostr.bg',
   'current.fyi',
   'wellorder.net',
-  'mostr.pub',
-  'nostr.oxtr.dev',
-  'bitcoiner.social',
   'nostr.info',
-  'nostrplebs.com',
 ]
 
 function isPublicRelayHost(hostname: string): boolean {
@@ -69,7 +63,7 @@ export function normalizeRelayUrl(input: string, policy: RelayPolicy = {}): stri
     throw new WireError('relay', `relay ${JSON.stringify(trimmed)} must use wss://; ws:// is test/dev loopback only`)
   }
   if (isPublicRelayHost(url.hostname)) {
-    throw new WireError('relay', `relay ${JSON.stringify(trimmed)} is a public relay; the fleet uses its own relays only`)
+    throw new WireError('relay', `relay ${JSON.stringify(trimmed)} is refused: it rejects or rate-limits the fleet, is paid, or is gone`)
   }
   url.hash = ''
   url.hostname = url.hostname.toLowerCase()

@@ -1,8 +1,9 @@
 // Package relaypolicy says which relays Manifest may contact.
 //
-// The fleet talks to its own relays. Configuration, flags and events written
-// by others name whatever relays their authors like; the well-known public
-// ones are never contacted, whoever lists them.
+// Configuration, flags and events written by others name whatever relays
+// their authors like. Most public relays are fine; the few that reject or
+// rate-limit this fleet, need payment, or are gone are never contacted,
+// whoever lists them.
 package relaypolicy
 
 import (
@@ -14,33 +15,28 @@ import (
 	gonostr "fiatjaf.com/nostr"
 )
 
-// ErrPublicRelay is returned instead of a connection to a well-known public relay.
-var ErrPublicRelay = errors.New("well-known public relay is never contacted")
+// ErrPublicRelay is returned instead of a connection to a refused relay.
+var ErrPublicRelay = errors.New("relay is refused: it rejects or rate-limits this fleet, is paid, or is gone")
 
-// publicDomains are operators of open public relays. A relay on one of these
-// domains, or on a subdomain of one, is refused.
+// publicDomains are relay operators this fleet does not use. A relay on one
+// of these domains, or on a subdomain of one, is refused. Checked 2027-01-01.
 var publicDomains = []string{
+	// Reject or rate-limit this fleet's pushes.
 	"damus.io",
 	"nos.lol",
-	"primal.net",
+	// Writes need payment.
 	"nostr.wine",
-	"nostr.band",
-	"snort.social",
-	"nostr.mom",
-	"offchain.pub",
-	"nostr.bg",
-	"purplepag.es",
 	"nostr.land",
+	// Did not answer, or answered with nothing.
+	"nostr.band",
+	"nostr.mom",
+	"nostr.bg",
 	"current.fyi",
 	"wellorder.net",
-	"mostr.pub",
-	"nostr.oxtr.dev",
-	"bitcoiner.social",
 	"nostr.info",
-	"nostrplebs.com",
 }
 
-// Public reports whether relayURL is served by a well-known public relay operator.
+// Public reports whether relayURL is served by a refused relay operator.
 func Public(relayURL string) bool {
 	parsed, err := url.Parse(gonostr.NormalizeURL(relayURL))
 	if err != nil {
@@ -55,7 +51,7 @@ func Public(relayURL string) bool {
 	return false
 }
 
-// Allowed returns relayURLs without the well-known public relays, in order.
+// Allowed returns relayURLs without the refused relays, in order.
 func Allowed(relayURLs []string) []string {
 	out := make([]string, 0, len(relayURLs))
 	for _, relayURL := range relayURLs {
@@ -66,7 +62,7 @@ func Allowed(relayURLs []string) []string {
 	return out
 }
 
-// Check returns ErrPublicRelay for a well-known public relay.
+// Check returns ErrPublicRelay for a refused relay.
 func Check(relayURL string) error {
 	if Public(relayURL) {
 		return fmt.Errorf("%w: %s", ErrPublicRelay, relayURL)
