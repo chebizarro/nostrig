@@ -292,7 +292,7 @@ func SealOwnerInterests(ownerSecret gonostr.SecretKey, payload protocol.Notifica
 	content := protocol.NotificationPreferencesOwnerInterestsContentsV1{
 		Schema: protocol.SchemaNotificationPreferencesOwnerInterestsContentsV1, Owner: canonical.Owner,
 		Repository: canonical.Repository,
-		Mutes: canonical.Mutes, TaskSubscriptions: canonical.TaskSubscriptions, ProjectFollows: canonical.ProjectFollows,
+		Mutes:      canonical.Mutes, TaskSubscriptions: canonical.TaskSubscriptions, ProjectFollows: canonical.ProjectFollows,
 	}
 	plaintext, err := json.Marshal(content)
 	if err != nil {

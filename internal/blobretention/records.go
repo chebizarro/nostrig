@@ -10,9 +10,9 @@ import (
 )
 
 type SweptAttribution struct {
-	Signal string
+	Signal   string
 	RecordID string
-	SweptAt int64
+	SweptAt  int64
 }
 
 // AcceptedBlobSweepRecords reads every authorized blob-sweep record from the
@@ -22,7 +22,7 @@ func AcceptedBlobSweepRecords(ctx context.Context, store indexstore.Store, repos
 	var records []AcceptedBlobSweepRecord
 	err := store.View(ctx, func(tx indexstore.ReadTx) error {
 		inputs, err := tx.ListReplayInputs(ctx, indexstore.ReplayQuery{
-			Repository:        repository,
+			Repository:         repository,
 			OperationSelectors: []string{string(protocol.OpRetentionBlobSweep)},
 		})
 		if err != nil {

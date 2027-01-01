@@ -278,8 +278,8 @@ var operationDomains = map[OperationName]OperationDomain{
 	OpTriageRoute:           DomainTriage,
 	OpTriageWithdraw:        DomainTriage,
 	OpTriageAdmissionSet:    DomainTriage,
-	OpRetentionCompact:    DomainRetention,
-	OpRetentionBlobSweep:  DomainRetention,
+	OpRetentionCompact:      DomainRetention,
+	OpRetentionBlobSweep:    DomainRetention,
 }
 
 // TaskDomainOperations lists every operation in the task domain, sorted, so a

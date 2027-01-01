@@ -99,8 +99,7 @@ Add relay(s) explicitly (repeat `--relay` as needed):
 manifest fetch \
   --repo-id my-repo \
   --owner <hexpubkey> \
-  --relay wss://relay.damus.io \
-  --relay wss://nos.lol \
+  --relay wss://relay.sharegap.net \
   --out .
 ```
 

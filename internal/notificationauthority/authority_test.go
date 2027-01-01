@@ -402,7 +402,7 @@ func activateGeneration(t *testing.T, store indexstore.Store, f authorityFixture
 				EventID: revokeEventID, Kind: protocol.KindOperation, PubKey: f.owner,
 				CreatedAt: authorityTestAt + 50, Repository: f.repository, Raw: []byte("{}"),
 				RawDigest: indexstore.DigestBytes([]byte("{}")),
-				Encoding: indexstore.RawEncodingCanonicalNostrJSON, FirstSeenAt: time.Unix(authorityTestAt+50, 0).UTC(),
+				Encoding:  indexstore.RawEncodingCanonicalNostrJSON, FirstSeenAt: time.Unix(authorityTestAt+50, 0).UTC(),
 			}); err != nil {
 				return err
 			}

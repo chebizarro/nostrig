@@ -806,7 +806,7 @@ type RelayTransport interface {
 type poolRelayTransport struct{ pool *gonostr.Pool }
 
 func (t poolRelayTransport) Publish(ctx context.Context, relayURL string, event gonostr.Event) error {
-	relay, err := t.pool.EnsureRelay(relayURL)
+	relay, err := ensureRelay(t.pool, relayURL)
 	if err != nil {
 		return err
 	}

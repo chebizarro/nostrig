@@ -239,10 +239,10 @@ type SourceEvent struct {
 	Authorized bool   `json:"authorized"`
 	Team       string `json:"team,omitempty"`
 
-	Task          *TaskTransition     `json:"task,omitempty"`
-	Comment       *CommentFact        `json:"comment,omitempty"`
-	ProjectHealth *ProjectHealthFact  `json:"project_health,omitempty"`
-	Grant         *GrantTransition    `json:"grant,omitempty"`
+	Task          *TaskTransition       `json:"task,omitempty"`
+	Comment       *CommentFact          `json:"comment,omitempty"`
+	ProjectHealth *ProjectHealthFact    `json:"project_health,omitempty"`
+	Grant         *GrantTransition      `json:"grant,omitempty"`
 	Timer         *IntakeSLATimerFact   `json:"timer,omitempty"`
 	CustomerTimer *CustomerSLATimerFact `json:"customer_timer,omitempty"`
 }

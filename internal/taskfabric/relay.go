@@ -26,6 +26,7 @@ import (
 	"github.com/chebizarro/nostrig/internal/materializer"
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
+	"github.com/chebizarro/nostrig/internal/relaypolicy"
 	"github.com/chebizarro/nostrig/internal/workflow"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -1800,7 +1801,7 @@ func Serve(ctx context.Context, opts ServeOptions) error {
 		pool := gonostr.NewPool()
 		defer pool.Close("manifest serve complete")
 		subscribe = func(ctx context.Context, relays []string, filter gonostr.Filter) <-chan gonostr.RelayEvent {
-			return pool.SubscribeMany(ctx, relays, filter, gonostr.SubscriptionOptions{})
+			return pool.SubscribeMany(ctx, relaypolicy.Allowed(relays), filter, gonostr.SubscriptionOptions{})
 		}
 		if relayConnected == nil {
 			relayConnected = func(url string) bool {

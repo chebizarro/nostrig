@@ -36,8 +36,8 @@ type webSeriesVector struct {
 }
 
 type webSeriesCorpus struct {
-	Schema     string            `json:"schema"`
-	Repository string            `json:"repository"`
+	Schema     string `json:"schema"`
+	Repository string `json:"repository"`
 	// Events is the browser-sized corpus: exactly the signed task operations
 	// the series derivation consumes. The browser ingests THESE into its own
 	// materializer and derives from ITS OWN projections at its own qualified

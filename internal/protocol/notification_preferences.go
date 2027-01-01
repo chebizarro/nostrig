@@ -21,8 +21,8 @@ import (
 // relay-direct client can read its own preferences, evaluate the rules itself,
 // and produce the same inbox a worker would have produced for it.
 const (
-	SchemaNotificationPreferencesV1          = "manifest.notification-preferences.v1"
-	SchemaNotificationPreferencesSealedV1    = "manifest.notification-preferences-sealed.v1"
+	SchemaNotificationPreferencesV1                       = "manifest.notification-preferences.v1"
+	SchemaNotificationPreferencesSealedV1                 = "manifest.notification-preferences-sealed.v1"
 	SchemaNotificationPreferencesInterestsV1              = "manifest.notification-preferences-interests.v1"
 	SchemaNotificationPreferencesSealedV2                 = "manifest.notification-preferences-sealed.v2"
 	SchemaNotificationPreferencesInterestsV2              = "manifest.notification-preferences-interests.v2"
@@ -224,8 +224,8 @@ type NotificationPreferencesInterestsV1 struct {
 // (owner, repository, recipient) and drops policy_event_id so a policy revision
 // rotation does not orphan or invalidate an existing seal.
 type NotificationPreferencesSealedV2 struct {
-	Schema    string `json:"schema"`
-	Recipient string `json:"recipient"`
+	Schema     string `json:"schema"`
+	Recipient  string `json:"recipient"`
 	Ciphertext string `json:"ciphertext"`
 }
 
@@ -246,8 +246,8 @@ type NotificationPreferencesInterestsV2 struct {
 // public key so only they can read them, satisfying the multi-device sync
 // requirement without disclosing interests to the coordinator.
 type NotificationPreferencesOwnerInterestsV1 struct {
-	Schema string `json:"schema"`
-	Recipient string `json:"recipient"`
+	Schema     string `json:"schema"`
+	Recipient  string `json:"recipient"`
 	Ciphertext string `json:"ciphertext"`
 }
 
@@ -279,12 +279,12 @@ type NotificationPreferencesV1 struct {
 	// Enabled is the master switch. Disabling it is not the same as deleting
 	// the entity: an absent entity means the default applies, and the default
 	// is enabled.
-	Enabled           bool                             `json:"enabled"`
-	Routes            []NotificationRouteV1            `json:"routes,omitempty"`
-	Mutes             []NotificationMuteV1             `json:"mutes,omitempty"`
-	TaskSubscriptions []string                         `json:"task_subscriptions,omitempty"`
-	ProjectFollows    []string                         `json:"project_follows,omitempty"`
-	Sealed            *NotificationPreferencesSealedV1       `json:"sealed_interests,omitempty"`
+	Enabled           bool                                     `json:"enabled"`
+	Routes            []NotificationRouteV1                    `json:"routes,omitempty"`
+	Mutes             []NotificationMuteV1                     `json:"mutes,omitempty"`
+	TaskSubscriptions []string                                 `json:"task_subscriptions,omitempty"`
+	ProjectFollows    []string                                 `json:"project_follows,omitempty"`
+	Sealed            *NotificationPreferencesSealedV1         `json:"sealed_interests,omitempty"`
 	OwnerInterests    *NotificationPreferencesOwnerInterestsV1 `json:"owner_interests,omitempty"`
 }
 

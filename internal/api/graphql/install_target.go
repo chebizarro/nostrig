@@ -16,9 +16,9 @@ import (
 type InstallTargetRefusal string
 
 const (
-	InstallTargetRefusalRevokedApp       InstallTargetRefusal = "revoked-app"
-	InstallTargetRefusalMissingInstall   InstallTargetRefusal = "missing-installation"
-	InstallTargetRefusalAppMismatch      InstallTargetRefusal = "app-mismatch"
+	InstallTargetRefusalRevokedApp        InstallTargetRefusal = "revoked-app"
+	InstallTargetRefusalMissingInstall    InstallTargetRefusal = "missing-installation"
+	InstallTargetRefusalAppMismatch       InstallTargetRefusal = "app-mismatch"
 	InstallTargetRefusalPrincipalMismatch InstallTargetRefusal = "principal-mismatch"
 	InstallTargetRefusalExpiredConsent    InstallTargetRefusal = "expired-consent"
 )

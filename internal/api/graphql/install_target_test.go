@@ -41,9 +41,9 @@ func (s *installTargetStub) View(_ context.Context, fn func(indexstore.ReadTx) e
 	return fn(&installTargetReadTx{stub: s})
 }
 
-func (s *installTargetStub) SchemaVersion(context.Context) (int, error)      { return 0, nil }
+func (s *installTargetStub) SchemaVersion(context.Context) (int, error)                  { return 0, nil }
 func (s *installTargetStub) Write(context.Context, func(indexstore.WriteTx) error) error { return nil }
-func (s *installTargetStub) Close() error                                    { return nil }
+func (s *installTargetStub) Close() error                                                { return nil }
 
 type installTargetReadTx struct {
 	indexstore.ReadTx
@@ -120,26 +120,26 @@ func newInstallTargetFixture(t *testing.T) *installTargetFixture {
 		appEventID: strings.Repeat("c", 64), org: org, team: team,
 		principal: principal, principalKey: principalKey,
 		homepageURL: "https://apps.example.com/helpdesk",
-		policy: policyCoord,
+		policy:      policyCoord,
 	}
 }
 
 func (f *installTargetFixture) activeAppRecord() indexstore.AppRegistrationRecord {
 	key, _ := indexstore.AppRegistrationKeyForCoordinate(f.appCoord)
 	app, err := protocol.CanonicalAppRegistrationV1(protocol.AppRegistrationV1{
-		Schema:          protocol.SchemaAppRegistrationV1,
-		ID:              f.appID,
-		AppCoordinate:   f.appCoord,
-		Repository:      f.repo,
-		Policy:          f.policy,
-		PolicyEventID:   strings.Repeat("b", 64),
-		OriginsEventID:  strings.Repeat("f", 64),
-		Action:          protocol.AppRegistrationRegister,
-		Name:            "Helpdesk",
-		HomepageURL:     f.homepageURL,
+		Schema:              protocol.SchemaAppRegistrationV1,
+		ID:                  f.appID,
+		AppCoordinate:       f.appCoord,
+		Repository:          f.repo,
+		Policy:              f.policy,
+		PolicyEventID:       strings.Repeat("b", 64),
+		OriginsEventID:      strings.Repeat("f", 64),
+		Action:              protocol.AppRegistrationRegister,
+		Name:                "Helpdesk",
+		HomepageURL:         f.homepageURL,
 		RedirectURIPatterns: []string{"https://apps.example.com/cb"},
-		ContactPubKey:   strings.Repeat("d", 64),
-		ScopeProfiles:   []protocol.AppScopeProfile{protocol.AppScopeTaskRead},
+		ContactPubKey:       strings.Repeat("d", 64),
+		ScopeProfiles:       []protocol.AppScopeProfile{protocol.AppScopeTaskRead},
 	})
 	if err != nil {
 		panic(err)
@@ -300,7 +300,7 @@ func TestInstallTargetRefusesMissingInstallation(t *testing.T) {
 	stub := &installTargetStub{
 		repo: f.repo, generationID: "gen-1",
 		grantFound: false,
-		appReg: &appReg, appRegFound: true,
+		appReg:     &appReg, appRegFound: true,
 	}
 	handler := buildInstallTargetHandler(t, stub)
 
@@ -470,7 +470,7 @@ func TestInstallTargetRefusesPrincipalMismatch(t *testing.T) {
 	stub := &installTargetStub{
 		repo: f.repo, generationID: "gen-1",
 		grantFound: false,
-		appReg: &appReg, appRegFound: true,
+		appReg:     &appReg, appRegFound: true,
 	}
 	handler := buildInstallTargetHandler(t, stub)
 

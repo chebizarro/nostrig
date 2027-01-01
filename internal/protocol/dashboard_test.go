@@ -102,23 +102,23 @@ func TestCanonicalDashboardRefusalVectors(t *testing.T) {
 		message string
 	}{
 		"unknown measure": {
-			mutate: func(d *DashboardV1) { d.Widgets[0].Question.Measure = "velocity" },
+			mutate:  func(d *DashboardV1) { d.Widgets[0].Question.Measure = "velocity" },
 			message: "the vocabulary is closed and an extension is a new schema name",
 		},
 		"unknown dimension": {
-			mutate: func(d *DashboardV1) { d.Widgets[0].Question.Dimension = "sprint" },
+			mutate:  func(d *DashboardV1) { d.Widgets[0].Question.Dimension = "sprint" },
 			message: "the vocabulary is closed and an extension is a new schema name",
 		},
 		"unknown chart": {
-			mutate: func(d *DashboardV1) { d.Widgets[0].Chart = "pie" },
+			mutate:  func(d *DashboardV1) { d.Widgets[0].Chart = "pie" },
 			message: "is not one of number, line, bar, or table",
 		},
 		"unknown question kind": {
-			mutate: func(d *DashboardV1) { d.Widgets[0].Question = DashboardQuestionV1{Kind: "forecast"} },
+			mutate:  func(d *DashboardV1) { d.Widgets[0].Question = DashboardQuestionV1{Kind: "forecast"} },
 			message: "is not one of series, velocity-chain, burnup-cycle, project-trend, initiative-trend, or saved-view",
 		},
 		"chart matrix violation": {
-			mutate: func(d *DashboardV1) { d.Widgets[1].Chart = DashboardChartNumber },
+			mutate:  func(d *DashboardV1) { d.Widgets[1].Chart = DashboardChartNumber },
 			message: "cannot carry a velocity-chain question",
 		},
 		"saved-view count as table": {
@@ -134,27 +134,27 @@ func TestCanonicalDashboardRefusalVectors(t *testing.T) {
 			message: "forbids a window",
 		},
 		"unknown bucket": {
-			mutate: func(d *DashboardV1) { d.Widgets[0].Question.Bucket = "month" },
+			mutate:  func(d *DashboardV1) { d.Widgets[0].Question.Bucket = "month" },
 			message: "the vocabulary is closed",
 		},
 		"duplicate widget id": {
-			mutate: func(d *DashboardV1) { d.Widgets[1].ID = d.Widgets[0].ID },
+			mutate:  func(d *DashboardV1) { d.Widgets[1].ID = d.Widgets[0].ID },
 			message: "widget ids are unique within a dashboard",
 		},
 		"no widgets": {
-			mutate: func(d *DashboardV1) { d.Widgets = nil },
+			mutate:  func(d *DashboardV1) { d.Widgets = nil },
 			message: "at least one widget",
 		},
 		"series carrying a cycle": {
-			mutate: func(d *DashboardV1) { d.Widgets[0].Question.Cycle = d.Widgets[1].Question.Cycle },
+			mutate:  func(d *DashboardV1) { d.Widgets[0].Question.Cycle = d.Widgets[1].Question.Cycle },
 			message: "series question forbids cycle",
 		},
 		"create naming a predecessor": {
-			mutate: func(d *DashboardV1) { d.PreviousEventID = strings.Repeat("d", 64) },
+			mutate:  func(d *DashboardV1) { d.PreviousEventID = strings.Repeat("d", 64) },
 			message: "opens a lineage and names no predecessor",
 		},
 		"visibility disagreeing with scope": {
-			mutate: func(d *DashboardV1) { d.Visibility = ViewVisibilityRepository },
+			mutate:  func(d *DashboardV1) { d.Visibility = ViewVisibilityRepository },
 			message: "visibility of a personal dashboard must be personal",
 		},
 	} {

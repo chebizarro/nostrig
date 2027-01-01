@@ -8,6 +8,15 @@ describe('the relay set', () => {
     expect(resolveRelaySet([])).toEqual([...CANONICAL_FLEET_RELAYS])
   })
 
+  it('never includes or accepts a public relay', () => {
+    expect(CANONICAL_FLEET_RELAYS).toEqual(['wss://relay.sharegap.net'])
+    for (const relay of ['wss://nos.lol', 'wss://relay.damus.io/', 'wss://Relay.Nostr.Band']) {
+      expect(() => normalizeRelayUrl(relay)).toThrow(/public relay/)
+      expect(() => resolveRelaySet(['wss://relay.sharegap.net', relay])).toThrow(WireError)
+    }
+    expect(normalizeRelayUrl('wss://notdamus.io')).toBe('wss://notdamus.io')
+  })
+
   it('deduplicates relays that differ only in spelling', () => {
     // Two coverage rows for one relay would let a single source look like
     // corroboration from two.

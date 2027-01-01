@@ -111,10 +111,10 @@ const (
 
 	// The customer-tier SLA family. Breach and approaching are separate rules
 	// because they are separate statements with separate idempotent streams.
-	NotificationRuleCustomerSLAResponseBreach          NotificationRuleV1 = "customer-sla-response-breached"
-	NotificationRuleCustomerSLAResolutionBreach        NotificationRuleV1 = "customer-sla-resolution-breached"
-	NotificationRuleCustomerSLAResponseApproaching     NotificationRuleV1 = "customer-sla-response-approaching"
-	NotificationRuleCustomerSLAResolutionApproaching   NotificationRuleV1 = "customer-sla-resolution-approaching"
+	NotificationRuleCustomerSLAResponseBreach        NotificationRuleV1 = "customer-sla-response-breached"
+	NotificationRuleCustomerSLAResolutionBreach      NotificationRuleV1 = "customer-sla-resolution-breached"
+	NotificationRuleCustomerSLAResponseApproaching   NotificationRuleV1 = "customer-sla-response-approaching"
+	NotificationRuleCustomerSLAResolutionApproaching NotificationRuleV1 = "customer-sla-resolution-approaching"
 )
 
 var notificationRules = map[NotificationRuleV1]struct{}{
@@ -1129,14 +1129,14 @@ func validateNotificationSubject(subjectType NotificationSubjectTypeV1, subject 
 // be about anything would make a mute meaningless: you cannot silence a subject
 // you cannot name.
 var notificationRuleSubjects = map[NotificationRuleV1]NotificationSubjectTypeV1{
-	NotificationRuleTaskAssigned:              NotificationSubjectTask,
-	NotificationRuleTaskCommentCreated:        NotificationSubjectTask,
-	NotificationRuleViewTaskEntered:           NotificationSubjectViewTask,
-	NotificationRuleViewTaskLeft:              NotificationSubjectViewTask,
-	NotificationRuleProjectHealthUpdate:       NotificationSubjectProject,
-	NotificationRuleGrantChanged:              NotificationSubjectGrant,
-	NotificationRuleIntakeSLAResponseBreach:   NotificationSubjectIntake,
-	NotificationRuleIntakeSLAResolutionBreach: NotificationSubjectIntake,
+	NotificationRuleTaskAssigned:                     NotificationSubjectTask,
+	NotificationRuleTaskCommentCreated:               NotificationSubjectTask,
+	NotificationRuleViewTaskEntered:                  NotificationSubjectViewTask,
+	NotificationRuleViewTaskLeft:                     NotificationSubjectViewTask,
+	NotificationRuleProjectHealthUpdate:              NotificationSubjectProject,
+	NotificationRuleGrantChanged:                     NotificationSubjectGrant,
+	NotificationRuleIntakeSLAResponseBreach:          NotificationSubjectIntake,
+	NotificationRuleIntakeSLAResolutionBreach:        NotificationSubjectIntake,
 	NotificationRuleCustomerSLAResponseBreach:        NotificationSubjectIntake,
 	NotificationRuleCustomerSLAResolutionBreach:      NotificationSubjectIntake,
 	NotificationRuleCustomerSLAResponseApproaching:   NotificationSubjectIntake,
@@ -1153,14 +1153,14 @@ func NotificationRuleSubjectType(rule NotificationRuleV1) (NotificationSubjectTy
 // from. View membership rules are caused by whichever operation moved the task,
 // so they are reported under that operation's own source type.
 var notificationRuleSources = map[NotificationRuleV1][]NotificationSourceTypeV1{
-	NotificationRuleTaskAssigned:              {NotificationSourceTask},
-	NotificationRuleTaskCommentCreated:        {NotificationSourceComment},
-	NotificationRuleViewTaskEntered:           {NotificationSourceTask, NotificationSourceComment},
-	NotificationRuleViewTaskLeft:              {NotificationSourceTask, NotificationSourceComment},
-	NotificationRuleProjectHealthUpdate:       {NotificationSourceProjectHealth},
-	NotificationRuleGrantChanged:              {NotificationSourceSecurity},
-	NotificationRuleIntakeSLAResponseBreach:   {NotificationSourceIntakeSLATimer},
-	NotificationRuleIntakeSLAResolutionBreach: {NotificationSourceIntakeSLATimer},
+	NotificationRuleTaskAssigned:                     {NotificationSourceTask},
+	NotificationRuleTaskCommentCreated:               {NotificationSourceComment},
+	NotificationRuleViewTaskEntered:                  {NotificationSourceTask, NotificationSourceComment},
+	NotificationRuleViewTaskLeft:                     {NotificationSourceTask, NotificationSourceComment},
+	NotificationRuleProjectHealthUpdate:              {NotificationSourceProjectHealth},
+	NotificationRuleGrantChanged:                     {NotificationSourceSecurity},
+	NotificationRuleIntakeSLAResponseBreach:          {NotificationSourceIntakeSLATimer},
+	NotificationRuleIntakeSLAResolutionBreach:        {NotificationSourceIntakeSLATimer},
 	NotificationRuleCustomerSLAResponseBreach:        {NotificationSourceCustomerSLATimer},
 	NotificationRuleCustomerSLAResolutionBreach:      {NotificationSourceCustomerSLATimer},
 	NotificationRuleCustomerSLAResponseApproaching:   {NotificationSourceCustomerSLATimer},

@@ -250,10 +250,10 @@ type DashboardQuestionV1 struct {
 type DashboardWidgetV1 struct {
 	// ID is a canonical identifier unique within the dashboard. It is what a
 	// render names when it declares one widget's coverage.
-	ID       string                `json:"id"`
-	Title    string                `json:"title"`
-	Chart    DashboardChartType    `json:"chart"`
-	Question DashboardQuestionV1   `json:"question"`
+	ID       string              `json:"id"`
+	Title    string              `json:"title"`
+	Chart    DashboardChartType  `json:"chart"`
+	Question DashboardQuestionV1 `json:"question"`
 }
 
 // DashboardV1 is the closed typed payload of a kind-30910 dashboard entity.

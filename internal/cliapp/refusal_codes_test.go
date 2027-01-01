@@ -51,9 +51,9 @@ func TestRefusalCodesCoverage(t *testing.T) {
 
 	t.Run("reclassified codes have correct condition", func(t *testing.T) {
 		tests := []struct {
-			code      RefusalCode
-			wantKind  ErrorKind
-			label     string
+			code     RefusalCode
+			wantKind ErrorKind
+			label    string
 		}{
 			{ReasonFormulaInvalid, ErrorUsage, "formula_invalid"},
 			{ReasonFormulaCookFailed, ErrorUsage, "cook_failed"},
@@ -170,28 +170,28 @@ func TestConflictSitesRemainConflict(t *testing.T) {
 // package. It must be updated when new codes are added.
 func allRefusalCodes() map[RefusalCode]string {
 	return map[RefusalCode]string{
-		ReasonRevisionMismatch:          "ReasonRevisionMismatch",
-		ReasonTeamKeyEpochForked:        "ReasonTeamKeyEpochForked",
-		ReasonEpochKeyStale:             "ReasonEpochKeyStale",
-		ReasonQueueLocked:               "ReasonQueueLocked",
-		ReasonQueueVersionConflict:      "ReasonQueueVersionConflict",
-		ReasonQueueLeased:               "ReasonQueueLeased",
-		ReasonQueueFlushConflicted:      "ReasonQueueFlushConflicted",
-		ReasonFormulaInvalid:            "ReasonFormulaInvalid",
-		ReasonFormulaCookFailed:         "ReasonFormulaCookFailed",
-		ReasonRotationWithoutRecipients: "ReasonRotationWithoutRecipients",
-		ReasonNotificationPrefsPlaintextRefused: "ReasonNotificationPrefsPlaintextRefused",
-		ReasonEpochDistributionFailed:   "ReasonEpochDistributionFailed",
-		ReasonEpochKeyNotHeld:                     "ReasonEpochKeyNotHeld",
+		ReasonRevisionMismatch:                     "ReasonRevisionMismatch",
+		ReasonTeamKeyEpochForked:                   "ReasonTeamKeyEpochForked",
+		ReasonEpochKeyStale:                        "ReasonEpochKeyStale",
+		ReasonQueueLocked:                          "ReasonQueueLocked",
+		ReasonQueueVersionConflict:                 "ReasonQueueVersionConflict",
+		ReasonQueueLeased:                          "ReasonQueueLeased",
+		ReasonQueueFlushConflicted:                 "ReasonQueueFlushConflicted",
+		ReasonFormulaInvalid:                       "ReasonFormulaInvalid",
+		ReasonFormulaCookFailed:                    "ReasonFormulaCookFailed",
+		ReasonRotationWithoutRecipients:            "ReasonRotationWithoutRecipients",
+		ReasonNotificationPrefsPlaintextRefused:    "ReasonNotificationPrefsPlaintextRefused",
+		ReasonEpochDistributionFailed:              "ReasonEpochDistributionFailed",
+		ReasonEpochKeyNotHeld:                      "ReasonEpochKeyNotHeld",
 		ReasonNotificationSubscriptionUnauthorized: "ReasonNotificationSubscriptionUnauthorized",
-		ReasonRemoteRejected:                      "ReasonRemoteRejected",
-		ReasonSnapshotPrincipal:         "ReasonSnapshotPrincipal",
-		ReasonSnapshotRoles:             "ReasonSnapshotRoles",
-		ReasonSnapshotRepositoryScopes:  "ReasonSnapshotRepositoryScopes",
-		ReasonSnapshotProjectScopes:     "ReasonSnapshotProjectScopes",
-		ReasonSnapshotTaskScopes:        "ReasonSnapshotTaskScopes",
-		ReasonSnapshotMethodScopes:      "ReasonSnapshotMethodScopes",
-		ReasonSnapshotApp:               "ReasonSnapshotApp",
-		ReasonSnapshotRevokeGrantID:     "ReasonSnapshotRevokeGrantID",
+		ReasonRemoteRejected:                       "ReasonRemoteRejected",
+		ReasonSnapshotPrincipal:                    "ReasonSnapshotPrincipal",
+		ReasonSnapshotRoles:                        "ReasonSnapshotRoles",
+		ReasonSnapshotRepositoryScopes:             "ReasonSnapshotRepositoryScopes",
+		ReasonSnapshotProjectScopes:                "ReasonSnapshotProjectScopes",
+		ReasonSnapshotTaskScopes:                   "ReasonSnapshotTaskScopes",
+		ReasonSnapshotMethodScopes:                 "ReasonSnapshotMethodScopes",
+		ReasonSnapshotApp:                          "ReasonSnapshotApp",
+		ReasonSnapshotRevokeGrantID:                "ReasonSnapshotRevokeGrantID",
 	}
 }

@@ -1,10 +1,37 @@
 import { WireError } from '../wire/types'
 
 /** The ordered relay defaults used by every new client configuration. */
-export const CANONICAL_FLEET_RELAYS: readonly string[] = [
-  'wss://relay.sharegap.net',
-  'wss://nos.lol',
+export const CANONICAL_FLEET_RELAYS: readonly string[] = ['wss://relay.sharegap.net']
+
+/**
+ * Operators of open public relays. The fleet talks to its own relays; a relay
+ * on one of these domains, or a subdomain of one, is never contacted.
+ */
+const PUBLIC_RELAY_DOMAINS: readonly string[] = [
+  'damus.io',
+  'nos.lol',
+  'primal.net',
+  'nostr.wine',
+  'nostr.band',
+  'snort.social',
+  'nostr.mom',
+  'offchain.pub',
+  'nostr.bg',
+  'purplepag.es',
+  'nostr.land',
+  'current.fyi',
+  'wellorder.net',
+  'mostr.pub',
+  'nostr.oxtr.dev',
+  'bitcoiner.social',
+  'nostr.info',
+  'nostrplebs.com',
 ]
+
+function isPublicRelayHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, '')
+  return PUBLIC_RELAY_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`))
+}
 
 export type RelayEnvironment = 'production' | 'development-test'
 
@@ -40,6 +67,9 @@ export function normalizeRelayUrl(input: string, policy: RelayPolicy = {}): stri
     (policy.environment !== 'development-test' || !isLoopback(url.hostname))
   ) {
     throw new WireError('relay', `relay ${JSON.stringify(trimmed)} must use wss://; ws:// is test/dev loopback only`)
+  }
+  if (isPublicRelayHost(url.hostname)) {
+    throw new WireError('relay', `relay ${JSON.stringify(trimmed)} is a public relay; the fleet uses its own relays only`)
   }
   url.hash = ''
   url.hostname = url.hostname.toLowerCase()

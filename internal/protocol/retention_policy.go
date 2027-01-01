@@ -115,6 +115,7 @@ func RetentionFamilyForEntity(entityType EntityType) (RetentionFamily, bool) {
 		return "", false
 	}
 }
+
 // RetentionWindowV1 is one family's retention window.
 type RetentionWindowV1 struct {
 	Family RetentionFamily `json:"family"`

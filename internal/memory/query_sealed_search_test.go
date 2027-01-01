@@ -171,6 +171,7 @@ func TestListSearchIndexesUnsealedMemoryAsBefore(t *testing.T) {
 		t.Fatalf("plaintext search no longer used the existing index: %#v", tx.queries)
 	}
 }
+
 // ── Tag-filter tests for sealed memories ──────────────────────────────────
 
 func TestListTagFilter_SealedKeyHolderMatchingTag_Included(t *testing.T) {
@@ -299,4 +300,3 @@ func TestListTagFilter_ScratchAndRevert(t *testing.T) {
 		t.Fatalf("revert: with tag pushdown present, sealed record should be excluded, got %d", len(noFixRecords))
 	}
 }
-

@@ -34,7 +34,10 @@ func TestSLAPolicyAcceptedAndRefusedVectors(t *testing.T) {
 	refused := []func(p SLAPolicyV1) SLAPolicyV1{
 		func(p SLAPolicyV1) SLAPolicyV1 { p.Tiers[0].Tier = "Standard"; return p },
 		func(p SLAPolicyV1) SLAPolicyV1 { p.Tiers[0].ResponseSeconds = 0; return p },
-		func(p SLAPolicyV1) SLAPolicyV1 { p.Tiers[0].ResolutionSeconds = p.Tiers[0].ResponseSeconds - 1; return p },
+		func(p SLAPolicyV1) SLAPolicyV1 {
+			p.Tiers[0].ResolutionSeconds = p.Tiers[0].ResponseSeconds - 1
+			return p
+		},
 		func(p SLAPolicyV1) SLAPolicyV1 { p.Tiers[0].ResponseSeconds = MaxSLATargetSeconds + 1; return p },
 		func(p SLAPolicyV1) SLAPolicyV1 { p.Tiers = append(p.Tiers, p.Tiers[0]); return p },
 		func(p SLAPolicyV1) SLAPolicyV1 { p.Schema = "manifest.sla-policy.v2"; return p },
@@ -77,8 +80,14 @@ func TestCustomerSLATimerSourceV2IdentityAndFrozenV1(t *testing.T) {
 			s.DeadlineAt = 900
 			return s
 		},
-		func(s NotificationTimerSourceV1) NotificationTimerSourceV1 { s.SLAPolicyEventID = strings.Repeat("9", 64); return s },
-		func(s NotificationTimerSourceV1) NotificationTimerSourceV1 { s.CustomerEventID = strings.Repeat("8", 64); return s },
+		func(s NotificationTimerSourceV1) NotificationTimerSourceV1 {
+			s.SLAPolicyEventID = strings.Repeat("9", 64)
+			return s
+		},
+		func(s NotificationTimerSourceV1) NotificationTimerSourceV1 {
+			s.CustomerEventID = strings.Repeat("8", 64)
+			return s
+		},
 	} {
 		variant := mutate(v2)
 		variant.TimerID = ""
@@ -126,9 +135,9 @@ func TestCustomerSLATimerDeadlinesAndRuleMapping(t *testing.T) {
 		t.Fatalf("minimum approaching deadline = %d err=%v", at, err)
 	}
 	expectations := map[[2]string]NotificationRuleV1{
-		{"response", "breach"}:       NotificationRuleCustomerSLAResponseBreach,
-		{"resolution", "breach"}:     NotificationRuleCustomerSLAResolutionBreach,
-		{"response", "approaching"}:  NotificationRuleCustomerSLAResponseApproaching,
+		{"response", "breach"}:        NotificationRuleCustomerSLAResponseBreach,
+		{"resolution", "breach"}:      NotificationRuleCustomerSLAResolutionBreach,
+		{"response", "approaching"}:   NotificationRuleCustomerSLAResponseApproaching,
 		{"resolution", "approaching"}: NotificationRuleCustomerSLAResolutionApproaching,
 	}
 	for input, want := range expectations {
@@ -163,7 +172,10 @@ func TestCustomerSLAPinsGating(t *testing.T) {
 	// them changing produces a different revision and therefore a different
 	// frozen four-field idempotency key.
 	for index, mutate := range []func(p NotificationRulePinsV1) NotificationRulePinsV1{
-		func(p NotificationRulePinsV1) NotificationRulePinsV1 { p.SLAPolicyEventID = strings.Repeat("9", 64); return p },
+		func(p NotificationRulePinsV1) NotificationRulePinsV1 {
+			p.SLAPolicyEventID = strings.Repeat("9", 64)
+			return p
+		},
 		func(p NotificationRulePinsV1) NotificationRulePinsV1 { p.Tier = "standard"; return p },
 		func(p NotificationRulePinsV1) NotificationRulePinsV1 {
 			p.Rule = NotificationRuleCustomerSLAResponseApproaching

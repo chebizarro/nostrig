@@ -42,8 +42,8 @@ func routingSnapshotFixture(t *testing.T) RoutingPlanningSnapshot {
 	}
 	return RoutingPlanningSnapshot{
 		Complete: true, Generation: "generation", Repository: repository,
-		RulesFound: true,
-		Rules:      indexstore.RoutingRulesRecord{Repository: repository, RoutingRules: canonicalRules, EventID: strings.Repeat("c", 64), Completeness: indexstore.CompletenessComplete},
+		RulesFound:   true,
+		Rules:        indexstore.RoutingRulesRecord{Repository: repository, RoutingRules: canonicalRules, EventID: strings.Repeat("c", 64), Completeness: indexstore.CompletenessComplete},
 		RequestFound: true,
 		Request: indexstore.IntakeTriageRecord{
 			Coordinate: coordinate, HasRequest: true, CurrentEventID: strings.Repeat("d", 64),

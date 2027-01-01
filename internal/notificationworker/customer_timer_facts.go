@@ -48,7 +48,7 @@ func customerSLATimerSources(repository string, policy indexstore.SLAPolicyRecor
 					source, err := protocol.CanonicalNotificationTimerSourceV1(protocol.NotificationTimerSourceV1{
 						Schema: protocol.SchemaNotificationTimerSourceV2, Repository: repository,
 						Intake: record.Coordinate, IntakeEventID: record.CurrentEventID,
-						IntakeCreatedAt: record.SubmittedAt,
+						IntakeCreatedAt:  record.SubmittedAt,
 						SLAPolicyEventID: policy.EventID, Customer: customer.Coordinate,
 						CustomerEventID: customer.EventID, Tier: customer.Customer.Tier,
 						Deadline: clock.deadline, Threshold: threshold, DeadlineAt: deadlineAt,

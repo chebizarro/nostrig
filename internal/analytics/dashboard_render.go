@@ -22,7 +22,6 @@ import (
 // cited once.
 const SchemaDashboardRenderV1 = "manifest.dashboard-render.v1"
 
-
 // Dashboard refusal codes are stable machine-readable identifiers for why a
 // widget produced no answer. They follow the cliapp.RefusalCode convention.
 const (
@@ -81,10 +80,10 @@ type DashboardWidgetResult struct {
 
 	// ViewCount and ViewRows carry a saved-view widget's answer, pinned to
 	// the exact view revision evaluated.
-	ViewEventID string   `json:"view_event_id,omitempty"`
-	ViewCount   *int     `json:"view_count,omitempty"`
-	ViewRows    []string `json:"view_rows,omitempty"`
-	ViewRowsTruncated bool `json:"view_rows_truncated,omitempty"`
+	ViewEventID       string   `json:"view_event_id,omitempty"`
+	ViewCount         *int     `json:"view_count,omitempty"`
+	ViewRows          []string `json:"view_rows,omitempty"`
+	ViewRowsTruncated bool     `json:"view_rows_truncated,omitempty"`
 
 	// Refused states why this widget produced no answer.
 	RefusedCode string `json:"refused_code,omitempty"`

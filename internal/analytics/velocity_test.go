@@ -37,11 +37,11 @@ type velocityCorpus struct {
 	events      []*gonostr.Event
 	staging     *indexer.Indexer
 
-	c1, c2, c3                            string
-	c1CreateID, c2RootID, c3CreateID      string
-	c1CloseID, c2CloseID                  string
-	c1Snapshot, c2Snapshot                protocol.CycleCloseSnapshotV1
-	lastByTask                            map[string]string
+	c1, c2, c3                       string
+	c1CreateID, c2RootID, c3CreateID string
+	c1CloseID, c2CloseID             string
+	c1Snapshot, c2Snapshot           protocol.CycleCloseSnapshotV1
+	lastByTask                       map[string]string
 }
 
 func (c *velocityCorpus) at(offset int64) time.Time { return time.Unix(c.t0+offset, 0).UTC() }
@@ -640,8 +640,8 @@ func TestVelocityAndBurnupDeclareCoverageGaps(t *testing.T) {
 	store := c.open(t, filepath.Join(t.TempDir(), "gapped.db"), c.events)
 	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
 		return tx.OpenGap(ctx, indexstore.CoverageGap{
-			ID:  "gap-1",
-			Key: indexstore.CursorKey{Relay: "wss://relay.sharegap.net", Repository: c.repository, Stream: indexstore.RelayStreamOperations, FilterDigest: strings.Repeat("a", 64)},
+			ID:     "gap-1",
+			Key:    indexstore.CursorKey{Relay: "wss://relay.sharegap.net", Repository: c.repository, Stream: indexstore.RelayStreamOperations, FilterDigest: strings.Repeat("a", 64)},
 			Reason: indexstore.ReasonSubscriptionLost, OpenedAt: time.Unix(c.t0, 0).UTC(),
 		})
 	}); err != nil {

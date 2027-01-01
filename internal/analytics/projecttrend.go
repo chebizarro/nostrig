@@ -406,10 +406,10 @@ func deriveProjectTrendInTx(ctx context.Context, tx indexstore.ReadTx, request P
 			rollup := project.ComputeRollup(snapshot, root.Coordinate)
 			sample := ProjectTrendSampleV1{
 				From: bucket.From, To: bucket.To,
-				Present:         projectRevisionAt(rootRevisions, at) != nil,
-				Tasks:           rollup.Tasks, Subprojects: rollup.Subprojects,
+				Present: projectRevisionAt(rootRevisions, at) != nil,
+				Tasks:   rollup.Tasks, Subprojects: rollup.Subprojects,
 				IncludedTaskIDs: rollup.IncludedTaskIDs, IncludedProjects: rollup.IncludedProjects,
-				Gaps:            gapStrings(rollup.Gaps),
+				Gaps: gapStrings(rollup.Gaps),
 			}
 			sample.Complete = sample.Present && len(sample.Gaps) == 0
 			trend.Samples = append(trend.Samples, sample)

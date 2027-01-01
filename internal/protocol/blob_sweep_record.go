@@ -11,7 +11,7 @@ import (
 const (
 	SchemaBlobSweepRecordV1 = "manifest.blob-sweep-record.v1"
 
-	MaxSweptBlobs           = 512
+	MaxSweptBlobs            = 512
 	MinBlobSweepGraceSeconds = 24 * 60 * 60
 )
 

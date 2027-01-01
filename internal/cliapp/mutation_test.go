@@ -94,7 +94,6 @@ func TestRemoteRejectionClassification(t *testing.T) {
 	}
 }
 
-
 // TestRemoteRejectionParsesReasonFromErrorData exercises the coordinator's
 // structured reason field. When the ErrorData carries a known RefusalCode under
 // "reason", RemoteRejection uses it instead of the substring fallback.

@@ -51,7 +51,7 @@ func TestTriageFoldDependsOnNoIndexOrService(t *testing.T) {
 		modulePath + "/internal/protocol": true,
 		// Reached only through the protocol contract's own tokenizer, not by
 		// anything this package names.
-		modulePath + "/internal/search": true,
+		modulePath + "/internal/search":   true,
 		modulePath + "/internal/sentinel": true,
 	}
 	for _, imported := range closure {

@@ -665,7 +665,7 @@ type snapshotRefusal struct {
 
 func (r *snapshotRefusal) Error() string { return r.reason.String() + ": " + r.detail }
 
-func (r SnapshotReason) String() string  { return string(r) }
+func (r SnapshotReason) String() string { return string(r) }
 
 func snapshotDisagree(reason SnapshotReason, detail string) error {
 	return &snapshotRefusal{reason: reason, detail: detail}

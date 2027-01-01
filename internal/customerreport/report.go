@@ -56,28 +56,28 @@ const (
 // created later (a link made after the fact still attributes the request, but
 // the tier is read at the cut, not today).
 type RequestFactV1 struct {
-	Intake        string                        `json:"intake"`
-	IntakeEventID string                        `json:"intake_event_id"`
-	SubmittedAt   int64                         `json:"submitted_at"`
-	Source        protocol.IntakeSourceV1       `json:"source,omitempty"`
-	Disposition   protocol.IntakeDispositionV1  `json:"disposition"`
-	State         protocol.IntakeState          `json:"state"`
-	StateEventID  string                        `json:"state_event_id,omitempty"`
+	Intake        string                       `json:"intake"`
+	IntakeEventID string                       `json:"intake_event_id"`
+	SubmittedAt   int64                        `json:"submitted_at"`
+	Source        protocol.IntakeSourceV1      `json:"source,omitempty"`
+	Disposition   protocol.IntakeDispositionV1 `json:"disposition"`
+	State         protocol.IntakeState         `json:"state"`
+	StateEventID  string                       `json:"state_event_id,omitempty"`
 
 	Customer           string `json:"customer,omitempty"`
 	CustomerCoordinate string `json:"customer_coordinate,omitempty"`
 	CustomerEventID    string `json:"customer_event_id,omitempty"`
 	Tier               string `json:"tier,omitempty"`
 
-	SLAPolicyEventID  string `json:"sla_policy_event_id,omitempty"`
-	ResponseTarget    int64  `json:"response_target_seconds,omitempty"`
-	ResolutionTarget  int64  `json:"resolution_target_seconds,omitempty"`
-	RespondBy         int64  `json:"respond_by,omitempty"`
-	ResolveBy         int64  `json:"resolve_by,omitempty"`
-	RespondedAt       int64  `json:"responded_at,omitempty"`
-	RespondedEventID  string `json:"responded_event_id,omitempty"`
-	ResolvedAt        int64  `json:"resolved_at,omitempty"`
-	ResolvedEventID   string `json:"resolved_event_id,omitempty"`
+	SLAPolicyEventID  string       `json:"sla_policy_event_id,omitempty"`
+	ResponseTarget    int64        `json:"response_target_seconds,omitempty"`
+	ResolutionTarget  int64        `json:"resolution_target_seconds,omitempty"`
+	RespondBy         int64        `json:"respond_by,omitempty"`
+	ResolveBy         int64        `json:"resolve_by,omitempty"`
+	RespondedAt       int64        `json:"responded_at,omitempty"`
+	RespondedEventID  string       `json:"responded_event_id,omitempty"`
+	ResolvedAt        int64        `json:"resolved_at,omitempty"`
+	ResolvedEventID   string       `json:"resolved_event_id,omitempty"`
 	ResponseOutcome   ClockOutcome `json:"response_outcome"`
 	ResolutionOutcome ClockOutcome `json:"resolution_outcome"`
 
@@ -95,15 +95,15 @@ type AggregateV1 struct {
 	Decided   int32 `json:"decided"`
 	Withdrawn int32 `json:"withdrawn"`
 
-	ResponseAttained   int32 `json:"response_attained"`
-	ResponseBreached   int32 `json:"response_breached"`
-	ResponseOpen       int32 `json:"response_open"`
-	ResponseNoTarget   int32 `json:"response_no_target"`
-	ResponseWithdrawn  int32 `json:"response_withdrawn"`
-	ResolutionAttained int32 `json:"resolution_attained"`
-	ResolutionBreached int32 `json:"resolution_breached"`
-	ResolutionOpen     int32 `json:"resolution_open"`
-	ResolutionNoTarget int32 `json:"resolution_no_target"`
+	ResponseAttained    int32 `json:"response_attained"`
+	ResponseBreached    int32 `json:"response_breached"`
+	ResponseOpen        int32 `json:"response_open"`
+	ResponseNoTarget    int32 `json:"response_no_target"`
+	ResponseWithdrawn   int32 `json:"response_withdrawn"`
+	ResolutionAttained  int32 `json:"resolution_attained"`
+	ResolutionBreached  int32 `json:"resolution_breached"`
+	ResolutionOpen      int32 `json:"resolution_open"`
+	ResolutionNoTarget  int32 `json:"resolution_no_target"`
 	ResolutionWithdrawn int32 `json:"resolution_withdrawn"`
 }
 

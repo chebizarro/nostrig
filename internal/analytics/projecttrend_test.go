@@ -29,12 +29,12 @@ type trendCorpus struct {
 	t0          int64
 	events      []*gonostr.Event
 
-	initiative, alpha, beta          string
-	alphaEventID                     string
-	betaEvent                        *gonostr.Event
-	healthEvents                     []*gonostr.Event
-	lastByTask                       map[string]string
-	addEventByTaskProject            map[string]string // taskID+"|"+coordinate -> add event id
+	initiative, alpha, beta string
+	alphaEventID            string
+	betaEvent               *gonostr.Event
+	healthEvents            []*gonostr.Event
+	lastByTask              map[string]string
+	addEventByTaskProject   map[string]string // taskID+"|"+coordinate -> add event id
 }
 
 func (c *trendCorpus) at(offset int64) time.Time { return time.Unix(c.t0+offset, 0).UTC() }
@@ -427,8 +427,8 @@ func TestProjectTrendDeclaresCoverageGapsOutsideTheDigest(t *testing.T) {
 	store := c.open(t, filepath.Join(t.TempDir(), "gapped.db"), c.events)
 	if err := store.Write(ctx, func(tx indexstore.WriteTx) error {
 		return tx.OpenGap(ctx, indexstore.CoverageGap{
-			ID:  "gap-1",
-			Key: indexstore.CursorKey{Relay: "wss://relay.sharegap.net", Repository: c.repository, Stream: indexstore.RelayStreamOperations, FilterDigest: strings.Repeat("a", 64)},
+			ID:     "gap-1",
+			Key:    indexstore.CursorKey{Relay: "wss://relay.sharegap.net", Repository: c.repository, Stream: indexstore.RelayStreamOperations, FilterDigest: strings.Repeat("a", 64)},
 			Reason: indexstore.ReasonSubscriptionLost, OpenedAt: time.Unix(c.t0, 0).UTC(),
 		})
 	}); err != nil {

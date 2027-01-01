@@ -11,9 +11,9 @@ import (
 	"github.com/chebizarro/nostrig/internal/indexstore"
 	indexsqlite "github.com/chebizarro/nostrig/internal/indexstore/sqlite"
 	"github.com/chebizarro/nostrig/internal/materializer"
+	nostrig "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/notification"
 	"github.com/chebizarro/nostrig/internal/notificationworker"
-	nostrig "github.com/chebizarro/nostrig/internal/nostr"
 	"github.com/chebizarro/nostrig/internal/protocol"
 )
 
@@ -184,7 +184,7 @@ func TestCustomerSLABreachSchedulingEndToEnd(t *testing.T) {
 	submitter := &idempotentSubmitter{}
 	newWorker := func() *notificationworker.Worker {
 		return &notificationworker.Worker{
-			Feed:      notificationworker.IndexSourceFeed{Store: store},
+			Feed: notificationworker.IndexSourceFeed{Store: store},
 			TimerFacts: notificationworker.IndexFactRepository{
 				Store: store, Roots: notificationworker.SelfRootResolver{},
 				Authority: everyoneReadsAuthority{revision: strings.Repeat("1", 64)},

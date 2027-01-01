@@ -995,7 +995,7 @@ func (f *teamPolicyFixture) delegateEvent(t *testing.T, principal string, parent
 		Payload: protocol.SecurityDelegateOperationV1{
 			Schema: protocol.SchemaSecurityDelegateV1, Team: f.team, Principal: principal,
 			ParentGrantID: parentGrantID,
-			Roles: []protocol.GrantRole{protocol.GrantRoleTeamMember}, RepositoryScopes: []string{f.repository},
+			Roles:         []protocol.GrantRole{protocol.GrantRoleTeamMember}, RepositoryScopes: []string{f.repository},
 			MethodScopes: []string{"task/update"},
 		},
 	}, f.at)

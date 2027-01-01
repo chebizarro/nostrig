@@ -144,7 +144,7 @@ func TestValidateCoordinatorRefusesStalePolicyPointer(t *testing.T) {
 	var owner gonostr.SecretKey
 	owner[31] = 91
 	repository, policy, _ := notificationTestRepository(t, owner)
-	var staleEventID string // the signed policy event the caller cites (stale)
+	var staleEventID string                             // the signed policy event the caller cites (stale)
 	currentProjectionEventID := strings.Repeat("b", 64) // projection has BBB
 
 	store := openNotificationTestStore(t)

@@ -64,10 +64,10 @@ func TestBlobSweepRecordRefusesUnsafeVectors(t *testing.T) {
 		"negative retired_at": func(r *BlobSweepRecordV1) {
 			r.SweptBlobs[0].RetiredAt = -1
 		},
-		"grace too low": func(r *BlobSweepRecordV1) { r.GraceSeconds = 0 },
-		"unset swept_at":     func(r *BlobSweepRecordV1) { r.SweptAt = 0 },
-		"negative swept_at":  func(r *BlobSweepRecordV1) { r.SweptAt = -1 },
-		"wrong schema":       func(r *BlobSweepRecordV1) { r.Schema = "manifest.blob-sweep-record.v2" },
+		"grace too low":     func(r *BlobSweepRecordV1) { r.GraceSeconds = 0 },
+		"unset swept_at":    func(r *BlobSweepRecordV1) { r.SweptAt = 0 },
+		"negative swept_at": func(r *BlobSweepRecordV1) { r.SweptAt = -1 },
+		"wrong schema":      func(r *BlobSweepRecordV1) { r.Schema = "manifest.blob-sweep-record.v2" },
 		"repository is not a coordinate": func(r *BlobSweepRecordV1) {
 			r.Repository = "manifest"
 		},

@@ -204,7 +204,6 @@ func (d *TeamKeyDistributor) Distribute(ctx context.Context, request TeamKeyDist
 	return result, nil
 }
 
-
 // Sentinel errors for epoch-key delivery classification. Callers use errors.Is
 // instead of substring-matching error messages so drift cannot silently break
 // classification.

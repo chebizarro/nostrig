@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	nip34 "github.com/chebizarro/nostrig/internal/nostr"
+
+	"github.com/chebizarro/nostrig/internal/relaypolicy"
 )
 
 const (
@@ -362,6 +364,9 @@ func normalizeRelayURL(value string) (string, error) {
 	}
 	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return "", fmt.Errorf("relay URL %q must not contain credentials, query parameters, or fragments", value)
+	}
+	if err := relaypolicy.Check(value); err != nil {
+		return "", err
 	}
 	hostname := strings.ToLower(parsed.Hostname())
 	if port := parsed.Port(); port != "" {

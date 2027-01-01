@@ -30,7 +30,7 @@ type bdEmission struct {
 // reading code rather than by any test. `bd create --id` sent the requested
 // display alias as `preferred_alias` (nostrig-8va), and `bd create/update
 // --parent` sent `parent_id`, `bd update --type/--acceptance` sent fields the
-// update handler never read, and `bd update --due ''` sent `clear_due_at`
+// update handler never read, and `bd update --due ”` sent `clear_due_at`
 // (nostrig-j1c). Every one of them was signed, published, acknowledged as a
 // success, and dropped: a parameter no method reads is indistinguishable, from
 // the caller's side, from a flag that worked.

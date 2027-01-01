@@ -52,7 +52,7 @@ func (p *Publisher) Publish(ctx context.Context, relays []string, signer Signer,
 	results := make([]RelayPublishResult, 0, len(relays))
 	for _, relayURL := range relays {
 		result := RelayPublishResult{Relay: relayURL}
-		relay, err := p.pool.EnsureRelay(relayURL)
+		relay, err := ensureRelay(p.pool, relayURL)
 		if err != nil {
 			result.Error = fmt.Sprintf("connect: %v", err)
 			results = append(results, result)
@@ -154,7 +154,7 @@ func (p *Publisher) PublishSigned(ctx context.Context, relays []string, event *g
 	results := make([]RelayPublishResult, 0, len(relays))
 	for _, relayURL := range relays {
 		result := RelayPublishResult{Relay: relayURL}
-		relay, err := p.pool.EnsureRelay(relayURL)
+		relay, err := ensureRelay(p.pool, relayURL)
 		if err != nil {
 			result.Error = fmt.Sprintf("connect: %v", err)
 			results = append(results, result)

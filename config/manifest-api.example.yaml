@@ -53,7 +53,6 @@ secret_file: "/etc/manifest/api.secret"
 # recipient: "b376f853477ef86774315e8bb27e960b622f98d30b752a2d6c7db895c3f21cac"
 # relays:
 #   - "wss://relay.sharegap.net"
-#   - "wss://nos.lol"
 
 # Optional NIP-46 delegated signers, loaded from an owner-only file with
 # -broker-file. Each is bound to one principal by one exact grant and may act

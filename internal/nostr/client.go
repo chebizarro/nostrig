@@ -10,6 +10,8 @@ import (
 	"time"
 
 	gonostr "fiatjaf.com/nostr"
+
+	"github.com/chebizarro/nostrig/internal/relaypolicy"
 )
 
 // relayFetchFunc queries exactly one relay and either proves the returned
@@ -147,7 +149,7 @@ func NewClient() *Client {
 		pool:         pool,
 		queryTimeout: 30 * time.Second,
 		subscribeMany: func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
-			return pool.SubscribeMany(ctx, relays, filter, opts)
+			return pool.SubscribeMany(ctx, relaypolicy.Allowed(relays), filter, opts)
 		},
 	}
 }
@@ -544,7 +546,7 @@ func (c *Client) Subscribe(ctx context.Context, relays []string, filter gonostr.
 	subscribe := c.subscribeMany
 	if subscribe == nil {
 		subscribe = func(ctx context.Context, relays []string, filter gonostr.Filter, opts gonostr.SubscriptionOptions) <-chan gonostr.RelayEvent {
-			return c.pool.SubscribeMany(ctx, relays, filter, opts)
+			return c.pool.SubscribeMany(ctx, relaypolicy.Allowed(relays), filter, opts)
 		}
 	}
 	ch := subscribe(ctx, relays, filter, gonostr.SubscriptionOptions{})
@@ -886,7 +888,7 @@ func (c *Client) ensureRelay(ctx context.Context, relayURL string) (*gonostr.Rel
 	}
 	done := make(chan connection, 1)
 	go func() {
-		relay, err := c.pool.EnsureRelay(relayURL)
+		relay, err := ensureRelay(c.pool, relayURL)
 		done <- connection{relay: relay, err: err}
 	}()
 	select {

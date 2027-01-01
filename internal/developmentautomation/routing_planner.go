@@ -320,7 +320,7 @@ func (p *RoutingPlanner) PlanDecisions(ctx context.Context, observation Observat
 // stateless because the observation revision digest already carries every
 // fact a replan may depend on.
 type RoutingIntakeSource struct {
-	Store      indexstore.Store
+	Store indexstore.Store
 	// Open, when set, opens a fresh read-only store per poll so a long-running
 	// watcher always observes the current projection generation.
 	Open       func(context.Context) (indexstore.Store, error)

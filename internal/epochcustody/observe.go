@@ -50,8 +50,8 @@ type ObserveResult struct {
 	DecryptFailed int `json:"decrypt_failed"`
 	// ValidationFailed is how many deliveries decrypted to the wrong shape or
 	// could not be adopted into custody.
-	ValidationFailed int `json:"validation_failed"`
-	Epochs []AdoptedEpoch `json:"epochs"`
+	ValidationFailed int            `json:"validation_failed"`
+	Epochs           []AdoptedEpoch `json:"epochs"`
 }
 
 // Observe fetches the gift wraps addressed to this workspace's key, unwraps the
@@ -172,9 +172,9 @@ func Observe(ctx context.Context, fetcher WrapFetcher, relays []string, custodia
 type rejectionKind int
 
 const (
-	rejectionExpired        rejectionKind = iota // "epoch delivery has expired"
-	rejectionDecryptFailed                        // "decrypt epoch key: ..."
-	rejectionValidationFailed                     // "epoch key is not 32 bytes" or Adopt failure
+	rejectionExpired          rejectionKind = iota // "epoch delivery has expired"
+	rejectionDecryptFailed                         // "decrypt epoch key: ..."
+	rejectionValidationFailed                      // "epoch key is not 32 bytes" or Adopt failure
 )
 
 // classifyRejection maps a Receive error (already known to be non-foreign) to

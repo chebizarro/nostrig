@@ -413,6 +413,7 @@ func TestMuteAndRouteMatching(t *testing.T) {
 		t.Fatal("a route filtered to another rule must not match")
 	}
 }
+
 // TestNotificationPreferencesSealedIsOptInPerDocument confirms every kind-30910
 // notification-preferences consumer path decides sealed vs plaintext based on
 // the document's own schema field (Sealed), not on kind number.
@@ -579,7 +580,6 @@ func TestNotificationPreferencesSealedIsOptInPerDocument(t *testing.T) {
 		}
 	})
 }
-
 
 // cycleProject is a second project coordinate in the fixture repository.
 func (f savedViewFixture) cycleProject(t *testing.T) string {

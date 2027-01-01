@@ -73,9 +73,9 @@ const (
 // graphql-go looks for, so the stable code travels in the response extensions
 // rather than being parsed out of a message.
 type Error struct {
-	Code            string
-	Message         string
-	Remediation     string
+	Code        string
+	Message     string
+	Remediation string
 	// RetryAfter is the interval a RATE_LIMITED refusal tells the caller to
 	// wait. It is emitted as the retry_after_seconds extension so a client reads
 	// the backoff structurally, the same way it reads the code, rather than
