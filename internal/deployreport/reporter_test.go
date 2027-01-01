@@ -16,6 +16,12 @@ import (
 
 const failedRun, fineRun = "01a2c895-bb86-7815-a0c6-93deb16be8ea", "01a2c6c8-40af-71b8-884e-ef586b00d67a"
 
+// recordContent has the fields of a failed run as Bahia publishes it (keys as
+// read from production on 2027-01-01; the failure is an object there).
+const recordContent = `{"deleted":false,"deployment_unit_key":"bahia-relay","endpoint_ref":"edge-01-docker","exit_code":1,
+	"phase":"health","failure":{"reason":"did not   become healthy\nbefore the deadline"},"metadata":{"env":"not copied"},
+	"finished_at":"2027-01-01T09:18:00Z","status":"failed","worker_name":""}`
+
 // relay stands in for Bahia's relay: it delivers its stored records, reports
 // the end of them, delivers the live ones, and then closes the subscription.
 type relay struct {
@@ -95,7 +101,7 @@ func (f *fixture) record(t *testing.T, at nostr.Timestamp, run, status string) n
 	e := nostr.Event{Kind: board.StateKind, CreatedAt: at, Tags: nostr.Tags{
 		{"d", "deployment:run:" + run}, {"t", runTopic}, {"run", run}, {"status", status},
 		{"intent", "0114fbe9-f8c6-434b-8be1-ad9b8957dd53"}, {"unit", "bahia-relay"},
-	}, Content: `{"target":"bahia-relay","exit_code":1,"revision_hash":"1ea41b7b","apply_summary":"did not   become healthy\nbefore the deadline"}`}
+	}, Content: recordContent}
 	if err := e.Sign(f.bahia); err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +138,15 @@ func TestAFailedRunBecomesOneOpsTaskAndASuccessfulOneNothing(t *testing.T) {
 	if got := board.TagValue(task, "d"); got != "deploy-01a2c895bb867815a0c693d" || len(got) > board.MaxTaskIDBytes {
 		t.Fatalf("task id = %q", got)
 	}
-	for _, want := range []string{"Deploy failed: bahia-relay (run 01a2c895)", "- run: " + failedRun, "- exit code: 1",
-		"- revision: 1ea41b7b", "- apply summary: did not become healthy before the deadline", "NOT ALLOWED: any deploy"} {
+	for _, want := range []string{"Deploy failed: bahia-relay (run 01a2c895)", "- unit: bahia-relay", "- run: " + failedRun,
+		"- exit code: 1", "- phase: health", `- failure: {"reason":"did not become healthy\nbefore the deadline"}`,
+		"- endpoint: edge-01-docker", "- finished: 2027-01-01T09:18:00Z", "NOT ALLOWED: any deploy"} {
 		if !strings.Contains(task.Content, want) {
 			t.Errorf("task text lacks %q:\n%s", want, task.Content)
 		}
+	}
+	if strings.Contains(task.Content, "not copied") || strings.Contains(task.Content, "worker:") {
+		t.Errorf("the task copies only the named facts, and no empty ones:\n%s", task.Content)
 	}
 	var labels []string
 	for _, tag := range task.Tags {

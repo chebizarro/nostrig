@@ -33,7 +33,7 @@ func TestDeployReporterFilesAnOpsTaskOnTheRealBoard(t *testing.T) {
 	record := func(run, status string) nostr.Event {
 		e := nostr.Event{Kind: board.StateKind, CreatedAt: nostr.Now(), Tags: nostr.Tags{
 			{"d", "deployment:run:" + run}, {"t", "deployment-run"}, {"run", run}, {"status", status}, {"unit", "bahia-relay"},
-		}, Content: `{"target":"bahia-relay","exit_code":1}`}
+		}, Content: `{"deployment_unit_key":"bahia-relay","exit_code":1}`}
 		if err := e.Sign(bahia); err != nil {
 			t.Fatal(err)
 		}
