@@ -165,6 +165,39 @@ func TestAFailedRunBecomesOneOpsTaskAndASuccessfulOneNothing(t *testing.T) {
 	}
 }
 
+// A release Bahia could not plan is recorded as a failed run with no unit
+// (Bahia master of 2027-01-01). The task names the service from the failure
+// and says nothing was deployed.
+func TestARefusedDeploymentIsNamedByItsService(t *testing.T) {
+	f := newFixture(t)
+	refused := f.record(t, 5040, failedRun, "failed")
+	refused.Tags = nostr.Tags{{"d", "deployment:run:" + failedRun}, {"t", runTopic}, {"run", failedRun},
+		{"status", "failed"}, {"intent", "0114fbe9-f8c6-434b-8be1-ad9b8957dd53"}, {"unit", "default"}}
+	refused.Content = `{"deleted":false,"exit_code":1,"phase":"desired_state","status":"failed","failure":{"code":"deployment_refused",
+		"message":"build staging desired state: managed secret reference for \"API_TOKEN\" is not effective for this service and environment",
+		"phase":"desired_state","service":"deploy-\nreporter","environment":"edge"}}`
+	if err := refused.Sign(f.bahia); err != nil {
+		t.Fatal(err)
+	}
+	f.relay.live = []nostr.Event{refused}
+	if err := f.reporter.Run(context.Background()); !errors.Is(err, errClosed) {
+		t.Fatalf("Run = %v", err)
+	}
+	if len(f.board.tasks) != 1 {
+		t.Fatalf("board holds %d tasks, want one", len(f.board.tasks))
+	}
+	text := f.board.tasks[0].Content
+	for _, want := range []string{"Deploy refused: deploy- reporter (run 01a2c895)\n", "so it deployed nothing", "- phase: desired_state",
+		`API_TOKEN`, "- unit id: default"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("task text lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Deploy failed") {
+		t.Errorf("a refusal is not called a deployment Bahia ran:\n%s", text)
+	}
+}
+
 // Stored records come in no promised order. If the reporter recorded its
 // position from the first of them and then stopped, a restart would skip the
 // older failure it had not reached.
