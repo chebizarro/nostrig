@@ -6,7 +6,7 @@ toolchain go1.25.12
 
 require (
 	fiatjaf.com/nostr v0.0.0-20260902034142-316ef6591fa2
-	git.sharegap.net/cascadia/cascadia-go v1.5.1-0.20261227012756-3ed62f25c44c
+	git.sharegap.net/cascadia/cascadia-go v1.5.1-0.20270101144437-3d88eee42507
 	github.com/beevik/etree v1.4.0
 	github.com/coder/websocket v1.8.13
 	github.com/graph-gophers/graphql-go v1.8.0
