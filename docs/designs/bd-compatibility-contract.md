@@ -176,7 +176,7 @@ one function, so neither can obtain a weaker signer than the other, and it
 refuses three ways of disclosing or losing a NIP-46 connect secret:
 
 - a `bunker://` URL carrying an inline `secret=` is refused, naming
-  `MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE` instead — a URL is an argument and an
+  `MANIFEST_SIGNER_CONNECT_SECRET_FILE` instead — a URL is an argument and an
   environment variable, visible to process listings, shell history, container
   inspection, and unit files;
 - a connect-secret file readable by group or other is refused, which is the mode

@@ -23,8 +23,9 @@ declaring the bunker production-ready.
 
 Store only these deployment values:
 
-- `MANIFEST_SIGNER_BUNKER_URL`: the provisioned `bunker://...` URL.
+- `MANIFEST_SIGNER_BUNKER_URL`: the bunker's address, `bunker://<bunker public key>?relay=<relay>`, **without** a `secret=` parameter. It is not a secret; a URL that carries one is refused.
 - A stable NIP-46 **client** secret key, either in `MANIFEST_SIGNER_CLIENT_SECRET_KEY` or in a file named by `MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE`.
+- For a client key the bunker has not paired yet: the one-time connect secret, in `MANIFEST_SIGNER_CONNECT_SECRET` or in a file named by `MANIFEST_SIGNER_CONNECT_SECRET_FILE` (same file rules as the client key). With Signet that is what `signetctl reissue-connect <identity> --out <file>` writes. The first start pairs the client key; Signet accepts a paired client's own spent secret, so the value may stay in place across restarts. It requires the stable client key.
 
 Never provision `NOSTR_PRIVATE_KEY` in production. `MANIFEST_ENV=production` rejects it.
 
