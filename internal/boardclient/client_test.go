@@ -195,3 +195,72 @@ func TestQueryAuthenticatesAndWaitsForRelayEOSE(t *testing.T) {
 		t.Fatalf("query returned %d events, err=%v", len(events), err)
 	}
 }
+
+// Follow keeps delivering after the stored events: the relay here sends one
+// stored event, the end of stored events, then a new event, and only then
+// closes the subscription.
+func TestFollowDeliversStoredThenLiveEventsUntilTheRelayCloses(t *testing.T) {
+	key := nostr.Generate()
+	event := func(content string) nostr.Event {
+		e := nostr.Event{Kind: board.StateKind, CreatedAt: nostr.Now(), Content: content}
+		if err := e.Sign(key); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	old, fresh, foreign := event("stored"), event("live"), event("not asked for")
+	foreign.Kind = nostr.KindTextNote
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		_, b, err := c.Read(ctx)
+		if err != nil {
+			t.Errorf("read: %v", err)
+			return
+		}
+		parsed, err := nostr.ParseMessage(string(b))
+		req, ok := parsed.(*nostr.ReqEnvelope)
+		if err != nil || !ok {
+			t.Errorf("expected REQ, got %v, %v", parsed, err)
+			return
+		}
+		end := nostr.EOSEEnvelope(req.SubscriptionID)
+		for _, env := range []nostr.Envelope{
+			&nostr.EventEnvelope{SubscriptionID: &req.SubscriptionID, Event: old}, &end,
+			&nostr.EventEnvelope{SubscriptionID: &req.SubscriptionID, Event: foreign},
+			&nostr.EventEnvelope{SubscriptionID: &req.SubscriptionID, Event: fresh},
+			&nostr.ClosedEnvelope{SubscriptionID: req.SubscriptionID, Reason: "error: shutting down"},
+		} {
+			data, err := env.MarshalJSON()
+			if err == nil {
+				err = c.Write(ctx, websocket.MessageText, data)
+			}
+			if err != nil {
+				t.Errorf("write: %v", err)
+			}
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	c, err := Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), func(_ context.Context, e *nostr.Event) error { return e.Sign(key) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var got []string
+	err = c.Follow(ctx, nostr.Filter{Kinds: []nostr.Kind{board.StateKind}},
+		func(e nostr.Event) error { got = append(got, e.Content); return nil },
+		func() error { got = append(got, "<end of stored>"); return nil })
+	if refusal, ok := err.(Rejection); !ok || refusal != "error: shutting down" {
+		t.Fatalf("Follow = %v, want the relay's reason for closing", err)
+	}
+	if strings.Join(got, ",") != "stored,<end of stored>,live" {
+		t.Fatalf("delivered %v", got)
+	}
+}

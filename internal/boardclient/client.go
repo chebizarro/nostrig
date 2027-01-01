@@ -120,21 +120,23 @@ func (c *Client) exchange(ctx context.Context, request nostr.Envelope, receive f
 	}
 }
 
-func (c *Client) subscribe(ctx context.Context, filter nostr.Filter) (string, []nostr.Event, error) {
+// stream opens a subscription and hands each verified matching event to event.
+// It ends when event fails, the relay closes the subscription, or the relay
+// reports the end of stored events and atEOSE says to stop there.
+func (c *Client) stream(ctx context.Context, filter nostr.Filter, atEOSE bool, event func(nostr.Event) error, stored func() error) (string, error) {
 	c.sequence++
 	id := fmt.Sprintf("board-%d", c.sequence)
-	events := []nostr.Event{}
-	seen := map[nostr.ID]bool{}
 	err := c.exchange(ctx, &nostr.ReqEnvelope{SubscriptionID: id, Filters: []nostr.Filter{filter}}, func(env nostr.Envelope) (bool, error) {
 		switch m := env.(type) {
 		case *nostr.EventEnvelope:
-			if m.SubscriptionID != nil && *m.SubscriptionID == id && !seen[m.ID] &&
+			if m.SubscriptionID != nil && *m.SubscriptionID == id &&
 				filter.Matches(m.Event) && m.CheckID() && m.VerifySignature() {
-				events = append(events, m.Event)
-				seen[m.ID] = true
+				return false, event(m.Event)
 			}
 		case *nostr.EOSEEnvelope:
-			return string(*m) == id, nil
+			if string(*m) == id {
+				return atEOSE, stored()
+			}
 		case *nostr.ClosedEnvelope:
 			if m.SubscriptionID == id {
 				return true, Rejection(m.Reason)
@@ -142,7 +144,32 @@ func (c *Client) subscribe(ctx context.Context, filter nostr.Filter) (string, []
 		}
 		return false, nil
 	})
+	return id, err
+}
+
+func (c *Client) subscribe(ctx context.Context, filter nostr.Filter) (string, []nostr.Event, error) {
+	events := []nostr.Event{}
+	seen := map[nostr.ID]bool{}
+	id, err := c.stream(ctx, filter, true, func(e nostr.Event) error {
+		if !seen[e.ID] {
+			events = append(events, e)
+			seen[e.ID] = true
+		}
+		return nil
+	}, func() error { return nil })
 	return id, events, err
+}
+
+// Follow hands handle every event matching filter: the stored ones, then
+// stored is called once, then each new one as the relay sends it. It returns
+// only with the reason it stopped: ctx ended, the connection or the
+// subscription was closed, or handle or stored failed. A relay keeps no
+// position for a reader, so the caller resumes with a filter that starts where
+// it left off; stored events come in no promised order, so a position is safe
+// to record only from stored on.
+func (c *Client) Follow(ctx context.Context, filter nostr.Filter, handle func(nostr.Event) error, stored func() error) error {
+	_, err := c.stream(ctx, filter, false, handle, stored)
+	return err
 }
 
 func (c *Client) Query(ctx context.Context, filters []nostr.Filter) ([]nostr.Event, error) {

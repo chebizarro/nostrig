@@ -115,7 +115,12 @@ func TestBoardReadBeforeEOSEIsIncomplete(t *testing.T) {
 	}
 }
 
-func TestBoardRelayIntegration(t *testing.T) {
+// startBoardRelay runs the real board relay binary named by
+// MANIFEST_BOARD_TEST_RELAY on a free port until the test ends, points the
+// board configuration at it and publishes the owner's role lists. Without the
+// variable the test is skipped.
+func startBoardRelay(t *testing.T, owner, grant nostr.SecretKey, roles map[string][]nostr.SecretKey) (context.Context, string) {
+	t.Helper()
 	bin := os.Getenv("MANIFEST_BOARD_TEST_RELAY")
 	if bin == "" {
 		t.Skip("set MANIFEST_BOARD_TEST_RELAY to the board relay binary")
@@ -126,7 +131,6 @@ func TestBoardRelayIntegration(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Chdir(dir)
-	owner, grant, w1, w2, stranger := nostr.Generate(), nostr.Generate(), nostr.Generate(), nostr.Generate(), nostr.Generate()
 	ownerPK, grantPK := nostr.GetPublicKey(owner), nostr.GetPublicKey(grant)
 	secretPath := filepath.Join(dir, "relay.key")
 	if err := os.WriteFile(secretPath, []byte(grant.Hex()), 0600); err != nil {
@@ -148,7 +152,7 @@ func TestBoardRelayIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	relay := exec.CommandContext(ctx, bin)
 	relay.Dir = dir
 	relay.Env = []string{
@@ -161,14 +165,13 @@ func TestBoardRelayIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer log.Close()
 	relay.Stdout, relay.Stderr = log, log
 	if err := relay.Start(); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
 	go func() { done <- relay.Wait() }()
-	defer func() { _ = relay.Process.Kill(); <-done }()
+	t.Cleanup(func() { _ = relay.Process.Kill(); <-done; _ = log.Close() })
 	health := http.Client{Timeout: 250 * time.Millisecond}
 	ready := time.NewTicker(25 * time.Millisecond)
 	defer ready.Stop()
@@ -194,13 +197,10 @@ func TestBoardRelayIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roles := []struct {
-		role string
-		keys []nostr.SecretKey
-	}{{"worker", []nostr.SecretKey{w1, w2}}, {"ops", []nostr.SecretKey{owner}}}
-	for _, r := range roles {
-		e := nostr.Event{Kind: board.ListKind, CreatedAt: nostr.Now(), Tags: nostr.Tags{{"d", board.RoleListID(r.role)}}}
-		for _, k := range r.keys {
+	defer seed.Close()
+	for role, keys := range roles {
+		e := nostr.Event{Kind: board.ListKind, CreatedAt: nostr.Now(), Tags: nostr.Tags{{"d", board.RoleListID(role)}}}
+		for _, k := range keys {
 			e.Tags = append(e.Tags, nostr.Tag{"p", nostr.GetPublicKey(k).Hex()})
 		}
 		if err := e.Sign(owner); err != nil {
@@ -210,7 +210,13 @@ func TestBoardRelayIntegration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	seed.Close()
+	return ctx, relayURL
+}
+
+func TestBoardRelayIntegration(t *testing.T) {
+	owner, grant, w1, w2, stranger := nostr.Generate(), nostr.Generate(), nostr.Generate(), nostr.Generate(), nostr.Generate()
+	ownerPK := nostr.GetPublicKey(owner)
+	ctx, _ := startBoardRelay(t, owner, grant, map[string][]nostr.SecretKey{"worker": {w1, w2}, "ops": {owner}})
 
 	// Run the real command entrypoint in isolated child processes so the race
 	// uses independent signer environments and assertions see actual exit codes.
