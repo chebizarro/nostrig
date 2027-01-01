@@ -2,6 +2,7 @@ package cliapp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -65,9 +66,21 @@ func ResolveSigner(ctx context.Context, options SignerOptions, required bool) (n
 		if err != nil {
 			return nil, false, err
 		}
-		signer, err := nip34.ConnectNIP46SignerWithTimeout(ctx, bunkerURL, clientSecretKey, options.OperationTimeout)
+		connectSecret, err := ResolveConnectSecret()
 		if err != nil {
 			return nil, false, err
+		}
+		if connectSecret != "" && clientSecretKey == "" {
+			return nil, false, Usage("signer_client_key_required", fmt.Errorf(
+				"a connect secret pairs one client key with the bunker; set MANIFEST_SIGNER_CLIENT_SECRET_KEY or MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE as well"))
+		}
+		pairingURL, err := pairingBunkerURL(bunkerURL, connectSecret)
+		if err != nil {
+			return nil, false, err
+		}
+		signer, err := nip34.ConnectNIP46SignerWithTimeout(ctx, pairingURL, clientSecretKey, options.OperationTimeout)
+		if err != nil {
+			return nil, false, withoutSecret(err, connectSecret)
 		}
 		return signer, true, ctx.Err()
 	}
@@ -153,7 +166,7 @@ func ResolveClientSecretKey(clientSecretKey string) (string, error) {
 	if key == "" {
 		path := strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE"))
 		if path != "" {
-			value, err := readClientSecretFile(path)
+			value, err := readSecretFile("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE", path)
 			if err != nil {
 				return "", err
 			}
@@ -163,8 +176,52 @@ func ResolveClientSecretKey(clientSecretKey string) (string, error) {
 	return normalizeSecretKey(key)
 }
 
-// readClientSecretFile reads a NIP-46 client secret from a file and refuses the
-// two states that make the file worth less than no file at all.
+// ResolveConnectSecret reads the one-time NIP-46 connect secret that pairs this
+// client key with the bunker: MANIFEST_SIGNER_CONNECT_SECRET, or the file
+// MANIFEST_SIGNER_CONNECT_SECRET_FILE names. It is optional. A bunker that
+// pairs a client on its first connect needs it once; a paired client may go
+// on presenting its own spent secret, so a service keeps the same
+// configuration across restarts.
+func ResolveConnectSecret() (string, error) {
+	if secret := strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CONNECT_SECRET")); secret != "" {
+		return secret, nil
+	}
+	path := strings.TrimSpace(envutil.Get("MANIFEST_SIGNER_CONNECT_SECRET_FILE"))
+	if path == "" {
+		return "", nil
+	}
+	return readSecretFile("MANIFEST_SIGNER_CONNECT_SECRET_FILE", path)
+}
+
+// pairingBunkerURL joins the connect secret to the bunker URL, in memory, for
+// the one call that connects. The URL a caller configures never carries it
+// (see refuseInlineBunkerSecret).
+func pairingBunkerURL(bunkerURL, connectSecret string) (string, error) {
+	if connectSecret == "" {
+		return bunkerURL, nil
+	}
+	parsed, err := url.Parse(bunkerURL)
+	if err != nil {
+		return "", Usage("bunker_url_invalid", fmt.Errorf("--signer-bunker-url is not a valid URL: %w", err))
+	}
+	query := parsed.Query()
+	query.Set("secret", connectSecret)
+	parsed.RawQuery = query.Encode()
+	return parsed.String(), nil
+}
+
+// withoutSecret keeps a connect secret out of an error's text: the NIP-46
+// client quotes the address it was given when it cannot use it.
+func withoutSecret(err error, secret string) error {
+	if err == nil || secret == "" || !strings.Contains(err.Error(), secret) {
+		return err
+	}
+	return errors.New(strings.ReplaceAll(err.Error(), secret, "[connect secret]"))
+}
+
+// readSecretFile reads a NIP-46 secret (the client key or the connect secret)
+// from the file the named variable points at, and refuses the two states that
+// make the file worth less than no file at all.
 //
 // A secret readable by group or other is normally shared with other processes
 // on the host. systemd credentials are the exception: systemd exposes them in
@@ -175,30 +232,30 @@ func ResolveClientSecretKey(clientSecretKey string) (string, error) {
 // An empty file is a secret that was never written -- a failed provisioning
 // step, a truncated mount -- and continuing with an empty client key would
 // silently establish a session no operator intended (nostrig-vkl).
-func readClientSecretFile(path string) (string, error) {
+func readSecretFile(variable, path string) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", Usage("signer_secret_file_unreadable",
-			fmt.Errorf("read MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err))
+			fmt.Errorf("read %s: %w", variable, err))
 	}
 	if info.IsDir() {
 		return "", Usage("signer_secret_file_unreadable",
-			fmt.Errorf("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is a directory", path))
+			fmt.Errorf("%s %s is a directory", variable, path))
 	}
 	if mode := info.Mode().Perm(); mode&0o077 != 0 && !isSystemdCredential(path, mode) {
 		return "", Usage("signer_secret_file_permissive", fmt.Errorf(
-			"MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is mode %04o and readable beyond its owner; set it to 0400 or load it with systemd credentials",
-			path, mode))
+			"%s %s is mode %04o and readable beyond its owner; set it to 0400 or load it with systemd credentials",
+			variable, path, mode))
 	}
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		return "", Usage("signer_secret_file_unreadable",
-			fmt.Errorf("read MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE: %w", err))
+			fmt.Errorf("read %s: %w", variable, err))
 	}
 	secret := strings.TrimSpace(string(contents))
 	if secret == "" {
 		return "", Usage("signer_secret_file_empty",
-			fmt.Errorf("MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE %s is empty", path))
+			fmt.Errorf("%s %s is empty", variable, path))
 	}
 	return secret, nil
 }
@@ -241,7 +298,7 @@ func refuseInlineBunkerSecret(bunkerURL string) error {
 		if strings.EqualFold(strings.TrimSpace(key), "secret") {
 			return Usage("bunker_secret_inline", fmt.Errorf(
 				"the bunker URL carries an inline secret=, which is disclosed by process listings and environment dumps; "+
-					"remove it and supply the connect secret through MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE, a file readable only by its owner"))
+					"remove it and supply the connect secret through MANIFEST_SIGNER_CONNECT_SECRET_FILE, a file readable only by its owner"))
 		}
 	}
 	return nil

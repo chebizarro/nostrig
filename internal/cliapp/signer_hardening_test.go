@@ -38,7 +38,7 @@ func TestBunkerURLWithAnInlineSecretIsRefused(t *testing.T) {
 		}
 		// The refusal must say where the secret belongs instead, or it only
 		// tells an operator to give up.
-		if !strings.Contains(err.Error(), "MANIFEST_SIGNER_CLIENT_SECRET_KEY_FILE") {
+		if !strings.Contains(err.Error(), "MANIFEST_SIGNER_CONNECT_SECRET_FILE") {
 			t.Errorf("%q: refusal does not name the safe alternative: %v", raw, err)
 		}
 	}
