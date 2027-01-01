@@ -143,8 +143,16 @@ func TaskID(run string) (string, bool) {
 		return "", false
 	}
 	const prefix = "deploy-"
-	return prefix + compact[:board.MaxTaskIDBytes-len(prefix)], true
+	return prefix + compact[:maxTaskID-len(prefix)], true
 }
+
+// maxTaskID is the longest task id whose coordinate (kind, author, id) is at
+// most 100 bytes: the length up to which relays index a tag value, and the
+// longest coordinate the fleet agents' board reader accepts. The board
+// library allows one byte more (board.MaxTaskIDBytes is 30); a task with such
+// an id was taken by the relay and never seen by the agent it was for
+// (production, 2027-01-01 14:04 UTC).
+const maxTaskID = 100 - len("30900:") - 64 - len(":")
 
 // taskText is the task an ops agent reads. The facts are copied from the
 // record and marked as data; the instructions are fixed text.

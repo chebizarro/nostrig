@@ -3,6 +3,7 @@ package deployreport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -135,8 +136,14 @@ func TestAFailedRunBecomesOneOpsTaskAndASuccessfulOneNothing(t *testing.T) {
 	if !board.IsTask(task) || !task.CheckID() || !task.VerifySignature() || task.PubKey != f.reporter.Self {
 		t.Fatalf("not a board task signed by the reporter: %v", task)
 	}
-	if got := board.TagValue(task, "d"); got != "deploy-01a2c895bb867815a0c693d" || len(got) > board.MaxTaskIDBytes {
+	got := board.TagValue(task, "d")
+	if got != "deploy-01a2c895bb867815a0c693" {
 		t.Fatalf("task id = %q", got)
+	}
+	// Relays index a tag value up to 100 bytes and the agents' board reader
+	// takes no longer coordinate; one byte more and the task is not seen.
+	if coordinate := fmt.Sprintf("%d:%s:%s", task.Kind, task.PubKey.Hex(), got); len(coordinate) > 100 {
+		t.Fatalf("task coordinate is %d bytes, want at most 100: %s", len(coordinate), coordinate)
 	}
 	for _, want := range []string{"Deploy failed: bahia-relay (run 01a2c895)", "- unit: bahia-relay", "- run: " + failedRun,
 		"- exit code: 1", "- phase: health", `- failure: {"reason":"did not become healthy\nbefore the deadline"}`,
