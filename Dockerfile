@@ -31,7 +31,31 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w -buildid=" \
     -o /out/bd ./cmd/bd
 
+# The release runs the suite in this stage and reads its verdict from
+# /report (scripts/hive-release.sh): exit is the suite's exit code, summary
+# its pass=, fail= and skip= counts, failures what failed. A failing suite
+# does not fail this stage, so the report can always be copied out; the
+# release script is what refuses to go on.
+FROM build AS test
+# A CI checkout is readable by its owner only and COPY keeps modes, so the
+# user the suite runs as is given the stage's own copy of the source.
+# bash runs the release-gate script that cmd/bd tests.
+RUN apk add --no-cache bash git python3 && adduser -D -u 10001 tester && \
+    mkdir /report && chown -R tester /report /src
+USER tester
+ENV GOCACHE=/tmp/go-build GOFLAGS=-buildvcs=false GOPROXY=off
+# This stage has no browser, on purpose: the one test that drives a browser
+# and a CLI together is run by make check, which a change passes before it is
+# submitted.
+ENV MANIFEST_CONVERGENCE_BROWSER=skip
+RUN (CGO_ENABLED=0 go test -count=1 -json ./... > /report/tests.json; echo $? > /report/exit) && \
+    python3 scripts/go-test-report.py /report/tests.json /report && rm -rf "$GOCACHE"
+
 FROM alpine:3.22.5@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+# The revision label ties the image to its commit. A build that does not say
+# which commit it is says so.
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.revision="${GIT_COMMIT}"
 RUN addgroup -S -g 65532 manifest \
     && adduser -S -D -H -u 65532 -G manifest manifest \
     && install -d -m 0700 -o manifest -g manifest /tmp/manifest /var/lib/manifest
